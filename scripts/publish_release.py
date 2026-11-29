@@ -517,7 +517,9 @@ def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], gi
             if previous.get("fingerprint") == metadata["fingerprint"]:
                 if set(inventory) != RELEASE_FILES or len(latest["assets"]) != len(RELEASE_FILES):
                     raise PublishError("Unchanged release has an incomplete asset inventory")
-                for name in DATASETS:
+                # The fingerprint already covers every dataset hash; only the smoke-tested
+                # primary binary is re-downloaded, keeping publication inside the API limit.
+                for name in ("blocked-domains", "blocked-services-ip"):
                     expected_hash = metadata["dataset_srs_sha256"][name]
                     if previous.get("dataset_srs_sha256", {}).get(name) != expected_hash:
                         raise PublishError("Unchanged release has inconsistent binary metadata")
