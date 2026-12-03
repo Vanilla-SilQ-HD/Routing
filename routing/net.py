@@ -19,7 +19,7 @@ class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class CredentialSafeRedirect(HTTPSRedirect):
-    """Drop the Authorization header when a redirect changes the host."""
+    """Drop GitHub and upload credentials when a redirect leaves their host."""
 
     def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)

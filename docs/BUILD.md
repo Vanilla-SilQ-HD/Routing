@@ -159,7 +159,7 @@ python scripts/publish_release.py retention --keep 5 --apply
 
 Качество проверяется отдельным job: Ruff, strict mypy, JSON Schema всех конфигураций, Bandit и unit/integration tests с branch coverage не ниже 75%. Отдельный workflow запускает CodeQL, а Dependabot еженедельно проверяет Python-зависимости и GitHub Actions. Интеграционный тест выполняет изолированную offline-сборку и `publish_release.py --dry-run` без обращения к GitHub.
 
-Артефакт `selective-vpn-rules` содержит полный результат и снимки источников; срок хранения — 2 дня. `rules-manifest` хранится 90 дней. Дополнительно `load_baseline.py` восстанавливает предыдущий `blocked-domains.json` из `routing-evidence.zip` последнего релиза для семантического diff; старый формат `blocked-domains.json.gz` также поддерживается.
+Артефакт `selective-vpn-rules` содержит полный результат и снимки источников; срок хранения — 2 дня. `rules-manifest` хранится 90 дней; `rules-manifest-copy` пересохранённого манифеста загружается ещё до сборки, поэтому даже упавшая сборка не даёт бейзлайну устареть. Дополнительно `load_baseline.py` восстанавливает предыдущий `blocked-domains.json` из `routing-evidence.zip` последнего релиза для семантического diff; старый формат `blocked-domains.json.gz` также поддерживается.
 
 ## Если сборка остановилась
 

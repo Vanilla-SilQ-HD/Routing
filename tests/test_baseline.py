@@ -49,7 +49,7 @@ class BaselineArtifactTests(unittest.TestCase):
         with self.assertRaises(RoutingError):
             handler.redirect_request(request, None, 302, "Found", {}, "http://storage.example/file")
 
-    def test_binary_download_uses_octet_stream_accept_header(self):
+    def test_binary_downloads_use_the_json_accept_header(self):
         with patch("routing.github.urllib.request.build_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
             response.read.return_value = b"{}"
@@ -58,9 +58,9 @@ class BaselineArtifactTests(unittest.TestCase):
             factory.reset_mock()
             get("https://api.github.com/repos/owner/Routing/actions/artifacts/7/zip", "token", as_json=False)
             artifact_request = factory.return_value.open.call_args.args[0]
-        self.assertEqual(asset_request.get_header("Accept"), "application/octet-stream")
-        # Artifact ZIPs are binary too: GitHub rejects a JSON Accept header for them.
-        self.assertEqual(artifact_request.get_header("Accept"), "application/octet-stream")
+        # GitHub rejects octet-stream on asset and artifact reads with 415 and redirects the JSON media type instead.
+        self.assertEqual(asset_request.get_header("Accept"), "application/vnd.github+json")
+        self.assertEqual(artifact_request.get_header("Accept"), "application/vnd.github+json")
         self.assertEqual(artifact_request.get_header("X-github-api-version"), "2022-11-28")
 
     def test_previous_rules_are_restored_from_the_latest_release(self):

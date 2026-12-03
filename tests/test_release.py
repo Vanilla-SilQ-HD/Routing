@@ -29,6 +29,7 @@ from publish_release import (
 )
 
 from build import validate_previous
+from routing.github import GitHubError
 
 
 class GitHubClientTests(unittest.TestCase):
@@ -44,7 +45,7 @@ class GitHubClientTests(unittest.TestCase):
             return github
 
         self.assertIsNone(respond(404).release_by_tag("candidate-2026.11.20-1-1"))
-        with self.assertRaises(urllib.error.HTTPError):
+        with self.assertRaisesRegex(GitHubError, r"HTTP 500"):
             respond(500).release_by_tag("candidate-2026.11.20-1-1")
 
 
