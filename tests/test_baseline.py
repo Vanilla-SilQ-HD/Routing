@@ -41,6 +41,18 @@ class BaselineArtifactTests(unittest.TestCase):
         self.assertGreater(len(json.dumps(manifest)), 2 * 1024 * 1024)
         self.assertEqual(read_manifest_zip(stream.getvalue()), manifest)
 
+    def test_signed_storage_redirect_drops_the_token_and_keeps_the_signed_query(self):
+        from routing.github import _TokenFollowRedirect
+
+        handler = _TokenFollowRedirect()
+        signed = "https://storage.example/file?sig=a%2Fb"
+        handler.location = signed
+        request = urllib.request.Request("https://api.github.com/artifact", headers={"Authorization": "Bearer fixture-token"})
+        redirected = handler.redirect_request(request, None, 302, "Found", {}, "https://storage.example/file?sig=a%252Fb")
+        self.assertIsNone(redirected.get_header("Authorization"))
+        self.assertIsNone(redirected.get_header("Host"))
+        self.assertEqual(redirected.full_url, signed)
+
     def test_token_is_removed_on_signed_storage_redirect(self):
         handler = CredentialSafeRedirect()
         request = urllib.request.Request("https://api.github.com/artifact", headers={"Authorization": "Bearer fixture-token"})
@@ -49,17 +61,21 @@ class BaselineArtifactTests(unittest.TestCase):
         with self.assertRaises(RoutingError):
             handler.redirect_request(request, None, 302, "Found", {}, "http://storage.example/file")
 
-    def test_binary_downloads_use_the_json_accept_header(self):
-        with patch("routing.github.urllib.request.build_opener") as factory:
+    def test_binary_downloads_pick_the_media_type_github_redirects(self):
+        with patch("routing.github._redirecting_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
+            response.url = "https://storage.example/file"
             response.read.return_value = b"PK\x03\x04"
             get("https://api.github.com/repos/owner/Routing/releases/assets/7", "token", as_json=False, octet_stream=True)
             asset_request = factory.return_value.open.call_args.args[0]
             factory.reset_mock()
+            response = factory.return_value.open.return_value.__enter__.return_value
+            response.url = "https://storage.example/file"
+            response.read.return_value = b"PK\x03\x04"
             get("https://api.github.com/repos/owner/Routing/actions/artifacts/7/zip", "token", as_json=False)
             artifact_request = factory.return_value.open.call_args.args[0]
-        # GitHub rejects octet-stream on asset and artifact reads with 415 and redirects the JSON media type instead.
-        self.assertEqual(asset_request.get_header("Accept"), "application/vnd.github+json")
+        # Assets redirect only for octet-stream alone; artifacts answer octet-stream alone with 415.
+        self.assertEqual(asset_request.get_header("Accept"), "application/octet-stream")
         self.assertEqual(artifact_request.get_header("Accept"), "application/vnd.github+json")
         self.assertEqual(artifact_request.get_header("X-github-api-version"), "2022-11-28")
 
@@ -114,8 +130,9 @@ class BaselineArtifactTests(unittest.TestCase):
                 get("https://api.github.com/repos/owner/Routing", "token", limit=100)
 
     def test_binary_download_rejects_a_json_body(self):
-        with patch("load_baseline.urllib.request.build_opener") as factory:
+        with patch("routing.github._redirecting_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
+            response.url = "https://storage.example/file"
             response.read.return_value = b'{"url": "https://github.com/owner/Routing/releases/assets/7"}'
             with self.assertRaisesRegex(BuildError, "not a file"):
                 get("https://api.github.com/repos/owner/Routing/releases/assets/7", "token", as_json=False)
