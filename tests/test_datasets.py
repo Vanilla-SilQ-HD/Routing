@@ -24,6 +24,7 @@ class DatasetRegistryTests(unittest.TestCase):
             "core": {"output": {"srs_bytes": 40}},
             "smart": {"output": {"srs_bytes": 41}},
             "service_networks": {"output": {"srs_bytes": 50}},
+            "service_udp": {"output": {"srs_bytes": 51}},
             "registry_ip": {"output": {"srs_bytes": 25}},
             "registry_cidr": {"output": {"srs_bytes": 30}},
             "direct_exceptions": {"output": {"srs_bytes": 17}},

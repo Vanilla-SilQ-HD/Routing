@@ -375,12 +375,13 @@ class BaselineGuardTests(unittest.TestCase):
 class AWGPresetTests(unittest.TestCase):
     def test_vpn_presets_never_route_direct_exceptions_to_vpn(self):
         presets = build.make_presets("https://example.com/")["presets"]
-        self.assertEqual({item["id"] for item in presets}, {"routing-full", "routing-compact", "routing-smart", "routing-wide-cidr"})
+        self.assertEqual({item["id"] for item in presets}, {"routing-full", "routing-compact", "routing-smart", "routing-wide-cidr", "routing-services-udp"})
         by_id = {item["id"]: {r["tag"] for r in item["engines"]["singbox"]["ruleSets"]} for item in presets}
-        self.assertEqual(by_id["routing-full"], {"routing", "routing-services", "routing-registry-ip"})
-        self.assertEqual(by_id["routing-compact"], {"routing-core", "routing-services", "routing-registry-ip"})
-        self.assertEqual(by_id["routing-smart"], {"routing-smart", "routing-services", "routing-registry-ip"})
+        self.assertEqual(by_id["routing-full"], {"routing-services-udp", "routing", "routing-services", "routing-registry-ip"})
+        self.assertEqual(by_id["routing-compact"], {"routing-services-udp", "routing-core", "routing-services", "routing-registry-ip"})
+        self.assertEqual(by_id["routing-smart"], {"routing-services-udp", "routing-smart", "routing-services", "routing-registry-ip"})
         self.assertEqual(by_id["routing-wide-cidr"], {"routing-registry-ip-cidr"})
+        self.assertEqual(by_id["routing-services-udp"], {"routing-services-udp"})
         for preset in presets:
             engine = preset["engines"]["singbox"]
             self.assertEqual(engine["action"], "tunnel")

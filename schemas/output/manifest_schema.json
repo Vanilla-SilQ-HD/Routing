@@ -17,6 +17,7 @@
     "core",
     "smart",
     "service_networks",
+    "service_udp",
     "registry_ip",
     "registry_cidr",
     "direct_exceptions",
@@ -171,6 +172,10 @@
     "service_networks": {
       "type": "object",
       "description": "Сети сервисов, включённые в VPN-набор."
+    },
+    "service_udp": {
+      "type": "object",
+      "description": "Сети сервисов для UDP-набора blocked-services-udp.srs."
     },
     "registry_ip": {
       "type": "object",

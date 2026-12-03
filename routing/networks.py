@@ -63,8 +63,18 @@ def parse_networks(path: Path | None, source: dict[str, Any], *, values: Iterabl
             raise ServiceNetworkError("Unsupported service network format")
         if path is None:
             raise ServiceNetworkError("A source path is required when values are not provided")
+    rule_file = source.get("protocols") == "rule-fields"
     networks, records = set(), 0
-    for line in values if values is not None else path.read_text(encoding="utf-8-sig").splitlines():  # type: ignore[union-attr]
+    # A rule file (v2ray/SRS JSON) carries protocols, so only UDP-only rules are used: TCP stays with DNS routing.
+    cidr_values: Iterable[str]
+    if values is not None:
+        cidr_values = values
+    elif rule_file:
+        document = json.loads(path.read_text(encoding="utf-8-sig"))  # type: ignore[union-attr]
+        cidr_values = [cidr for rule in document["rules"] if rule.get("network") == ["udp"] for cidr in rule["ip_cidr"]]
+    else:
+        cidr_values = path.read_text(encoding="utf-8-sig").splitlines()  # type: ignore[union-attr]
+    for line in cidr_values:
         if not isinstance(line, str):
             raise ServiceNetworkError("Service prefix must be a string")
         value = line.strip()
@@ -103,6 +113,7 @@ def parse_networks(path: Path | None, source: dict[str, Any], *, values: Iterabl
         if stats[f"ipv{version}_addresses"] > source[f"max_ipv{version}_addresses"]:
             raise ServiceNetworkError(f"Service IPv{version} address-space limit exceeded: {source['id']}")
     return normalized, {
+        **({"protocols": ["udp"]} if rule_file else {}),
         "records": records,
         "unique_conditions": len(networks),
         "duplicate_records": records - len(networks),

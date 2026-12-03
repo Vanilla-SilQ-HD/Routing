@@ -23,6 +23,7 @@
 - `domain` — точное совпадение домена.
 - `domain_suffix` — совпадение домена и всех поддоменов.
 - `ip_cidr` — IPv4/IPv6 префиксы (в VPN‑наборе только `/32` и `/128`; широкие CIDR только в `blocked-registry-ip-cidr.srs`).
+- `network: "udp"` — условие протокола в `blocked-services-udp.srs`; файл `blocked-services-udp.txt` перечисляет сети без учёта протокола, поэтому его нельзя подключать как правило только для UDP.
 
 **Пустой rule-set** — валиден: `"rules": []` (нет условий, не match‑all).
 
@@ -117,6 +118,7 @@ VPN-маршрут внешними пробами не проверяется (
 | `core` | object | Статистика и файлы профиля Compact. |
 | `smart` | object | Статистика и файлы профиля Smart. |
 | `service_networks` | object | Сети сервисов, включённые в VPN-набор. |
+| `service_udp` | object | Сети сервисов для UDP-набора blocked-services-udp.srs. |
 | `registry_ip` | object | Точечные IP-правила реестра блокировок. |
 | `registry_cidr` | object | Широкие CIDR из реестра блокировок. |
 | `direct_exceptions` | object | Исключения для прямого маршрута. |

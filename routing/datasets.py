@@ -25,6 +25,7 @@ DATASETS: tuple[Dataset, ...] = (
     Dataset("blocked-domains-core", "Домены · Compact", "Компактная база для слабых устройств", "domain", "core", "routing-core"),
     Dataset("blocked-domains-smart", "Домены · Smart", "Compact + популярные домены из Full (Tranco)", "domain", "smart", "routing-smart"),
     Dataset("blocked-services-ip", "Сети приложений", "Проверенные сети Telegram", "cidr", "service_networks", "routing-services"),
+    Dataset("blocked-services-udp", "Сети приложений · UDP", "Сети сервисов только для UDP", "cidr", "service_udp", "routing-services-udp"),
     Dataset("blocked-registry-ip", "Точные IP", "Только /32 и /128 из блок-листов", "cidr", "registry_ip", "routing-registry-ip"),
     Dataset("blocked-registry-ip-cidr", "Широкие CIDR", "Необязательное дополнение с предупреждением", "cidr", "registry_cidr", "routing-registry-ip-cidr"),
     Dataset("routing-direct-exceptions", "Direct-исключения", "Приоритетные правила Direct", "domain", "direct_exceptions"),
@@ -50,23 +51,29 @@ PRESETS: tuple[Preset, ...] = (
     Preset(
         "routing-full",
         "Routing · Full",
-        ("routing", "routing-services", "routing-registry-ip"),
+        ("routing-services-udp", "routing", "routing-services", "routing-registry-ip"),
         "Полная доменная база и точные IP. Direct-исключения настройте отдельным приоритетным правилом.",
     ),
     Preset(
         "routing-compact",
         "Routing · Compact",
-        ("routing-core", "routing-services", "routing-registry-ip"),
+        ("routing-services-udp", "routing-core", "routing-services", "routing-registry-ip"),
         "Компактная доменная база без двух крупнейших реестров, сервисные сети и точные IP. Direct-исключения настраиваются отдельно.",
     ),
     Preset(
         "routing-smart",
         "Routing · Smart",
-        ("routing-smart", "routing-services", "routing-registry-ip"),
+        ("routing-services-udp", "routing-smart", "routing-services", "routing-registry-ip"),
         "Compact плюс популярные домены из полного набора (Tranco top-1M): баланс покрытия и размера. Direct-исключения настраиваются отдельно.",
     ),
     Preset(
         "routing-wide-cidr", "Routing · Wide CIDR", ("routing-registry-ip-cidr",), "Дополнительные широкие CIDR. Подключайте только после проверки покрытия."
+    ),
+    Preset(
+        "routing-services-udp",
+        "Routing · Сервисы UDP",
+        ("routing-services-udp",),
+        "UDP-сети сервисов (голос Discord). Ставьте выше Direct-исключений; затрагивает только UDP.",
     ),
 )
 

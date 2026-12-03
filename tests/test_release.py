@@ -172,6 +172,12 @@ class ReleaseTests(unittest.TestCase):
                 },
                 "compiler": dict(compiler),
             },
+            "service_udp": {
+                "sources": [],
+                "validation": {"baseline": "first-service-build", "warnings": []},
+                "output": {"total_prefixes": 1, "srs_bytes": (self.candidate / "blocked-services-udp.srs").stat().st_size},
+                "compiler": dict(compiler),
+            },
             "registry_ip": {
                 "sources": [{"id": "refilter", "ip_addresses": 1}, {"id": "registry", "url": "https://example.com/cidr.txt", "exact_prefixes": 1}],
                 "validation": {"baseline": "first-registry-build", "warnings": []},

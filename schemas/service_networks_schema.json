@@ -19,6 +19,7 @@
           "reference": {"type": "string"},
           "description": {"type": "string"},
           "format": {"enum": ["cidr-lines", "ripe-ris-prefixes"]},
+          "protocols": {"enum": ["rule-fields"]},
           "max_bytes": {"type": "integer", "minimum": 1},
           "min_entries": {"type": "integer", "minimum": 1},
           "max_entries": {"type": "integer", "minimum": 1},

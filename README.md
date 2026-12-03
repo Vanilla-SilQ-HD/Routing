@@ -242,6 +242,7 @@ https://vanilla-silq-hd.github.io/Routing/routing-direct-exceptions.srs
 **Агрегатор и специализированные сервисы:**
 - [amatol/awgmanager-lists](https://github.com/amatol/awgmanager-lists) — кураторский агрегат OONI, itdog geoblock и Services, RockBlack;
 - [itdog — отдельный Google AI](https://github.com/itdoginfo/allow-domains/blob/main/Services/google_ai.lst);
+- [Discord voice](https://github.com/hoaxisr/rulesets/blob/master/json/discord-voice-chats.json) — UDP-сети голосовых серверов (только UDP);
 - [RockBlack-VPN — Telegram](https://github.com/RockBlack-VPN/ip-address) — домены мессенджера;
 - зависимости [Bungie, Kinopub, Gemini и TikTok](https://github.com/hoaxisr/rulesets).
 
@@ -249,6 +250,7 @@ https://vanilla-silq-hd.github.io/Routing/routing-direct-exceptions.srs
 
 Отдельные IP-источники: [ipresolve.lst](https://antifilter.download/list/ipresolve.lst), [subnet.lst](https://antifilter.download/list/subnet.lst), [community.lst](https://community.antifilter.download/list/community.lst) и [ipsum.lst](https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/ipsum.lst).
 К ним добавлены сети Telegram из [Loyalsoldier geoip](https://github.com/Loyalsoldier/geoip).
+Голос Discord покрыт отдельным набором `blocked-services-udp.srs` (только UDP) и пресетом `routing-services-udp`, который в примерах стоит выше Direct-исключений.
 
 Antifilter full уже включает community и Re-filter: отдельная загрузка нужна для свежих дополнений и происхождения записей, а не для независимого подтверждения. Дубли и условия, покрытые существующим suffix, удаляются без потери покрытия. Целые зоны и общие платформы фильтруются по [Public Suffix List](https://publicsuffix.org/) и [политике проекта](config/policy.json).
 
@@ -318,6 +320,7 @@ GitHub Actions проверяет источники четыре раза в с
 | --- | --- |
 | Antifilter (full, community, ipresolve, subnet) | Публичные блок-листы RunetFreedom; свободное использование с указанием источника |
 | Loyalsoldier geoip | [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) — MIT |
+| hoaxisr Discord voice | [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets) — условия репозитория |
 | Re-filter / ipsum | [Re-filter-lists](https://github.com/1andrevich/Re-filter-lists) — условия репозитория |
 | itdog allow-domains | [allow-domains](https://github.com/itdoginfo/allow-domains) — условия репозитория |
 | hoaxisr / vernette rulesets (RKN, unavailable, сервисы) | [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets) — условия репозитория |

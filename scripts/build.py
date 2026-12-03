@@ -47,7 +47,7 @@ except ImportError:
     from logging_utils import configure_logging  # type: ignore[no-redef]
 
     from report import make_report  # type: ignore[no-redef]
-    from service_networks import normalize_networks, parse_networks, prepare_services, restore_services  # type: ignore[no-redef]
+    from service_networks import coverage, normalize_networks, parse_networks, prepare_services, restore_services  # type: ignore[no-redef]
 
 ROOT = Path(__file__).resolve().parents[1]
 USER_AGENT = "Routing/2 (public routing data only)"
@@ -603,6 +603,8 @@ def compile_and_verify(
         if networks_only:
             networks: list[Any] = []
             for rule in data.get("rules", []):
+                if rule.get("network") in {"tcp", "udp"}:
+                    continue
                 if set(rule) != {"ip_cidr"}:
                     raise BuildError("Compiler roundtrip introduced a non-CIDR condition")
                 values = rule["ip_cidr"]
@@ -937,6 +939,18 @@ def build(args: Any) -> None:
             for name in sorted(smart_suffix):
                 stream.write("domain:" + name + "\n")
         smart_compilation = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-domains-smart")
+        # Sources marked UDP-only stay that way and go into a separate dataset placed above Direct exceptions.
+        udp_networks = normalize_networks(
+            n for source in service_manifest["sources"] if source.get("protocols") == ["udp"] for n in (ipaddress.ip_network(p) for p in source["prefixes"])
+        )
+        write_json(
+            # An empty UDP rule compiles to UDP over all addresses, so it is dropped before compiling.
+            stage / "blocked-services-udp.json",
+            {"version": lock["source_format_version"], "rules": [{"network": "udp", "ip_cidr": [str(n) for n in udp_networks]}]},
+        )
+        (stage / "blocked-services-udp.txt").write_text("".join(str(n) + "\n" for n in udp_networks), encoding="utf-8")
+        udp_compilation = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-services-udp", networks_only=True)
+        udp_output = {**coverage(udp_networks), "srs_bytes": (stage / "blocked-services-udp.srs").stat().st_size}
         write_json(stage / "blocked-services-ip.json", {"version": lock["source_format_version"], "rules": [{"ip_cidr": [str(n) for n in service_networks]}]})
         (stage / "blocked-services-ip.txt").write_text("".join(str(n) + "\n" for n in service_networks), encoding="utf-8")
         service_manifest["compiler"] = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-services-ip", networks_only=True)
@@ -1030,6 +1044,13 @@ def build(args: Any) -> None:
             "sources": stats,
             "public_suffix_list": dict(fetched[psl_source["id"]][1], parsed_rules=psl.count),
             "service_networks": service_manifest,
+            # Published as a separate dataset, but kept inside service_networks so the manifest carries the same source audit.
+            "service_udp": {
+                "sources": service_manifest["sources"],
+                "validation": service_manifest["validation"],
+                "output": udp_output,
+                "compiler": udp_compilation,
+            },
             "core": {"output": core_output, "compiler": core_compilation},
             "smart": {"output": smart_output, "compiler": smart_compilation},
             "registry_ip": {

@@ -173,7 +173,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(manifest["output"]["total_conditions"], 1000)
         for name in publish_release.DATASETS:
             self.assertTrue((output / f"{name}.srs").is_file())
-        self.assertEqual(validate_awg_outputs.validate_outputs(output), {"catalog_datasets": 7, "presets": 4})
+        self.assertEqual(validate_awg_outputs.validate_outputs(output), {"catalog_datasets": 8, "presets": 5})
         import validate_outputs
 
         self.assertEqual(validate_outputs.validate_outputs(output, ROOT / "schemas" / "output"), [])

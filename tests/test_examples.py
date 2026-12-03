@@ -19,11 +19,14 @@ class ExampleConfigTests(unittest.TestCase):
                 tags = {rs["tag"] for rs in data["route"]["rule_set"]}
                 self.assertGreaterEqual(
                     tags,
-                    {"routing-direct-exceptions", domain_set, "routing-services", "routing-registry-ip"},
+                    {"routing-services-udp", "routing-direct-exceptions", domain_set, "routing-services", "routing-registry-ip"},
                 )
                 rules = data["route"]["rules"]
                 direct_index = next(i for i, r in enumerate(rules) if r.get("outbound") == "direct")
-                vpn_index = next(i for i, r in enumerate(rules) if r.get("outbound") == "vpn")
+                udp_index = next(i for i, r in enumerate(rules) if r.get("rule_set") == ["routing-services-udp"])
+                # UDP-only sets are the only VPN rules allowed above Direct exceptions.
+                vpn_index = next(i for i, r in enumerate(rules) if r.get("outbound") == "vpn" and i != udp_index)
+                self.assertLess(udp_index, direct_index)
                 self.assertLess(direct_index, vpn_index)
                 self.assertEqual(rules[direct_index]["rule_set"], ["routing-direct-exceptions"])
                 self.assertEqual(

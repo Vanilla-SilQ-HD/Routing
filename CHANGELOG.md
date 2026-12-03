@@ -7,6 +7,7 @@
 ## 2026-12-03
 
 ### Добавлено
+- **Голос Discord** (`blocked-services-udp.srs`, пресет `routing-services-udp`): UDP-сети из hoaxisr/rulesets с условием `network: udp`. Набор ставится выше Direct-исключений, потому что в sing-box правило с несколькими наборами срабатывает по любому из них. Источники в `config/service-networks.json` можно ограничить протоколом UDP полем `protocols: rule-fields`.
 - IP-источник **Loyalsoldier Telegram** (`telegram.txt`) в `blocked-registry-ip`, `blocked-services-ip` не меняется. IP-адреса Telegram ротируются и не всегда попадают в доменные списки; общие категории (Google, Cloudflare) намеренно не подключены.
 
 ## 2026-11-13

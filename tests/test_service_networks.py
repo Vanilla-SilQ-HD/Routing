@@ -79,6 +79,25 @@ class ServiceNetworkTests(unittest.TestCase):
             ip = ipaddress.ip_address(value)
             self.assertFalse(any(ip in n for n in networks if ip.version == n.version), value)
 
+    def test_rule_file_source_takes_only_udp_rules(self):
+        discord = next(source for source in self.config["sources"] if source.get("protocols") == "rule-fields")
+        cidrs = [f"66.22.{n}.192/26" for n in range(12)]
+        self.input.write_text(
+            json.dumps(
+                {
+                    "rules": [
+                        {"network": ["udp"], "ip_cidr": cidrs, "port_range": ["50000:50099"]},
+                        {"network": ["tcp"], "ip_cidr": ["8.8.8.8/32"]},
+                        {"network": ["tcp", "udp"], "ip_cidr": ["1.1.1.1/32"]},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        networks, stats = parse_networks(self.input, discord)
+        self.assertEqual(len(networks), len(cidrs))
+        self.assertEqual(stats["protocols"], ["udp"])
+
     def test_every_invalid_or_nonpublic_line_stops_the_whole_source(self):
         for line in [
             "<html>upstream error</html>",

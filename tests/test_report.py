@@ -24,6 +24,7 @@ class ReportTests(unittest.TestCase):
                         "blocked-domains-core.srs",
                         "blocked-domains-smart.srs",
                         "blocked-services-ip.srs",
+                        "blocked-services-udp.srs",
                         "blocked-registry-ip.srs",
                         "blocked-registry-ip-cidr.srs",
                         "routing-direct-exceptions.srs",
@@ -47,6 +48,7 @@ class ReportTests(unittest.TestCase):
                 "sources": [{"service": "Telegram", "url": "https://example.com/cidr", "ipv4_prefixes": 1, "ipv6_prefixes": 0}],
             },
             "core": {"output": {"total_conditions": 1, "srs_bytes": 40}, "compiler": compiler},
+            "service_udp": {"sources": [], "output": {"total_prefixes": 1, "srs_bytes": 42}},
             "smart": {"output": {"total_conditions": 1, "srs_bytes": 41}, "compiler": compiler},
             "registry_cidr": {
                 "validation": {"baseline": "previous-registry-build"},
@@ -126,7 +128,7 @@ class ReportTests(unittest.TestCase):
         )
         self.assertEqual(data["summary"]["domains"], 2)
         self.assertEqual(data["summary"]["smartDomains"], 1)
-        self.assertEqual(len(data["downloads"]), 7)
+        self.assertEqual(len(data["downloads"]), 8)
         titles = [d["title"] for d in data["downloads"]]
         self.assertIn("Домены · Smart", titles)
         for download in data["downloads"]:
