@@ -448,7 +448,7 @@ class PipelineStageTests(unittest.TestCase):
             duplicate = {"id": "same", "url": "https://example.com/x", "min_entries": 1, "max_bytes": 10}
             build.write_json(root / "config/sources.json", {"sources": [duplicate], "public_suffix_list": dict(duplicate, id="same")})
             build.write_json(root / "config/popularity.json", {"source": dict(duplicate, id="other")})
-            build.write_json(root / "config/service-networks.json", {"sources": []})
+            build.write_json(root / "config/service-networks.json", {"sources": [], "protocols": {"sources": []}})
             build.write_json(root / "config/registry-ip-sources.json", {"sources": []})
             build.write_json(root / "config/policy.json", {})
             with self.assertRaisesRegex(build.BuildError, "Duplicate input source ID"):

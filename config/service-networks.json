@@ -143,28 +143,32 @@
       "min_ipv6_prefix_length": 32,
       "max_ipv4_addresses": 65536,
       "max_ipv6_addresses": 158456325028528675187087900672
-    },
-    {
-      "id": "discord-voice",
-      "service": "Discord",
-      "url": "https://raw.githubusercontent.com/hoaxisr/rulesets/master/json/discord-voice-chats.json",
-      "reference": "https://docs.discord.com/developers/topics/voice-connections",
-      "description": "Discord voice UDP destinations from the original rule (UDP 50000-50099). Shared Cloudflare and Google Cloud ranges are included; they are routed for UDP only.",
-      "format": "cidr-lines",
-      "protocols": "rule-fields",
-      "max_bytes": 65536,
-      "min_entries": 10,
-      "max_entries": 20,
-      "min_ipv4_entries": 10,
-      "min_ipv6_entries": 0,
-      "min_ipv4_prefix_length": 12,
-      "min_ipv6_prefix_length": 32,
-      "max_ipv4_addresses": 8388608,
-      "max_ipv6_addresses": 158456325028528675187087900672
     }
   ],
   "validation": {
     "max_drop_fraction": 0.25,
     "max_growth_fraction": 0.5
+  },
+  "protocols": {
+    "description": "UDP-only rule files: published as blocked-services-udp, never in blocked-services-ip.",
+    "sources": [
+      {
+        "id": "discord-voice",
+        "service": "Discord",
+        "url": "https://raw.githubusercontent.com/hoaxisr/rulesets/master/json/discord-voice-chats.json",
+        "reference": "https://docs.discord.com/developers/topics/voice-connections",
+        "description": "Discord voice UDP destinations from the original rule (UDP 50000-50099). Shared Cloudflare and Google Cloud ranges are included; they are routed for UDP only.",
+        "format": "rule-fields",
+        "max_bytes": 65536,
+        "min_entries": 10,
+        "max_entries": 20,
+        "min_ipv4_entries": 10,
+        "min_ipv6_entries": 0,
+        "min_ipv4_prefix_length": 12,
+        "min_ipv6_prefix_length": 32,
+        "max_ipv4_addresses": 8388608,
+        "max_ipv6_addresses": 158456325028528675187087900672
+      }
+    ]
   }
 }

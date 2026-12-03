@@ -93,7 +93,7 @@ class IntegrationTests(unittest.TestCase):
         }
         self.write_config("sources.json", {"sources": [domain_source], "core_excluded_sources": [], "public_suffix_list": psl})
         self.write_config(
-            "service-networks.json", {"schema_version": 1, "sources": [service], "validation": {"max_drop_fraction": 0.25, "max_growth_fraction": 0.5}}
+            "service-networks.json", {"schema_version": 1, "sources": [service], "validation": {"max_drop_fraction": 0.25, "max_growth_fraction": 0.5}, "protocols": {"sources": []}}
         )
         self.write_config("registry-ip-sources.json", {"schema_version": 1, "sources": [registry]})
         self.write_config("manual-vpn.json", {"schema_version": 1, "rules": []})

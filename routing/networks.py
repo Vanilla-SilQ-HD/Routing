@@ -59,17 +59,16 @@ def coverage(networks: Iterable[ipaddress.IPv4Network | ipaddress.IPv6Network]) 
 
 def parse_networks(path: Path | None, source: dict[str, Any], *, values: Iterable[str] | None = None) -> tuple[list[Any], dict[str, Any]]:
     if values is None:
-        if source["format"] != "cidr-lines":
+        if source["format"] not in {"cidr-lines", "rule-fields"}:
             raise ServiceNetworkError("Unsupported service network format")
         if path is None:
             raise ServiceNetworkError("A source path is required when values are not provided")
-    rule_file = source.get("protocols") == "rule-fields"
     networks, records = set(), 0
     # A rule file (v2ray/SRS JSON) carries protocols, so only UDP-only rules are used: TCP stays with DNS routing.
     cidr_values: Iterable[str]
     if values is not None:
         cidr_values = values
-    elif rule_file:
+    elif source["format"] == "rule-fields":
         document = json.loads(path.read_text(encoding="utf-8-sig"))  # type: ignore[union-attr]
         cidr_values = [cidr for rule in document["rules"] if rule.get("network") == ["udp"] for cidr in rule["ip_cidr"]]
     else:
@@ -113,7 +112,7 @@ def parse_networks(path: Path | None, source: dict[str, Any], *, values: Iterabl
         if stats[f"ipv{version}_addresses"] > source[f"max_ipv{version}_addresses"]:
             raise ServiceNetworkError(f"Service IPv{version} address-space limit exceeded: {source['id']}")
     return normalized, {
-        **({"protocols": ["udp"]} if rule_file else {}),
+        **({"protocols": ["udp"]} if source["format"] == "rule-fields" else {}),
         "records": records,
         "unique_conditions": len(networks),
         "duplicate_records": records - len(networks),
@@ -206,6 +205,30 @@ def parse_ripe_source(source: dict[str, Any], fetched: dict[str, tuple[Path, dic
         values.extend(prefixes)
     networks, parsed = parse_networks(path, source, values=values)
     return networks, dict(parsed, asn=source["asn"], snapshot_at=data["query_time"], identity=dict(identity_metadata, holder=identity["holder"]))
+
+
+def prepare_udp_sources(
+    fetched: dict[str, tuple[Path, dict[str, Any]]],
+    config: dict[str, Any],
+    policy: dict[str, Any],
+    previous: dict[str, Any] | None,
+    fetch_errors: dict[str, str],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Networks of rule JSON files, limited to UDP-only rules; they have their own source baseline."""
+    previous_udp: dict[str, Any] = (previous or {}).get("service_udp") or {}
+    stats = []
+    for source in config["sources"]:
+        if source["id"] in fetched:
+            path, fetched_metadata = fetched[source["id"]]
+            _, parsed = parse_networks(path, source)
+        elif source["id"] in fetch_errors and previous_udp.get("sources"):
+            # An unavailable source keeps its reviewed previous snapshot instead of silently dropping UDP voice.
+            path, fetched_metadata = None, None
+            _, parsed = parse_networks(None, source, values=next(s for s in previous_udp["sources"] if s["id"] == source["id"])["prefixes"])
+        else:
+            raise ServiceNetworkError(f"UDP service source is unavailable: {source['id']}")
+        stats.append(dict(fetched_metadata or {}, **parsed, service=source["service"], description=source["description"], reference=source["reference"]))
+    return stats, dict(validate_previous_services(previous_udp, stats, policy), fetch_errors=dict(fetch_errors))
 
 
 def prepare_services(

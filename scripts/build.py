@@ -41,13 +41,13 @@ try:
     from .errors import RoutingError
     from .logging_utils import configure_logging
     from .report import make_report
-    from .service_networks import normalize_networks, parse_networks, prepare_services, restore_services
+    from .service_networks import normalize_networks, parse_networks, prepare_services, prepare_udp_sources, restore_services
 except ImportError:
     from errors import RoutingError  # type: ignore[no-redef]
     from logging_utils import configure_logging  # type: ignore[no-redef]
 
     from report import make_report  # type: ignore[no-redef]
-    from service_networks import coverage, normalize_networks, parse_networks, prepare_services, restore_services  # type: ignore[no-redef]
+    from service_networks import coverage, normalize_networks, parse_networks, prepare_services, prepare_udp_sources, restore_services  # type: ignore[no-redef]
 
 ROOT = Path(__file__).resolve().parents[1]
 USER_AGENT = "Routing/2 (public routing data only)"
@@ -666,7 +666,7 @@ def load_configs(root: Path) -> dict[str, Any]:
     popularity_source = popularity_config["source"]
     domain_inputs = [*sources, psl_source, popularity_source]
     registry_inputs = registry_config["sources"]
-    service_inputs = service_config["sources"] + [s["identity_source"] for s in service_config["sources"] if "identity_source" in s]
+    service_inputs = service_config["sources"] + service_config["protocols"]["sources"] + [s["identity_source"] for s in service_config["sources"] if "identity_source" in s]
     all_sources = domain_inputs + registry_inputs + service_inputs
     if len({s["id"] for s in all_sources}) != len(all_sources):
         raise BuildError("Duplicate input source ID")
@@ -752,6 +752,11 @@ def build(args: Any) -> None:
         service_manifest["validation"]["fetch_errors"] = service_errors
     else:
         service_networks, service_manifest = prepare_services(fetched, service_config, previous)
+    for key in service_config["protocols"]["sources"]:
+        if key["id"] in service_errors:
+            service_errors[key["id"]] = "UDP fallback: " + service_errors[key["id"]].removeprefix("UDP fallback: ")
+    # UDP sources have their own baseline, so adding one never weakens the shared IP set's checks.
+    udp_sources, udp_validation = prepare_udp_sources(fetched, service_config["protocols"], policy["validation"], previous, service_errors)
     psl = PublicSuffixes(fetched[psl_source["id"]][0].read_text(encoding="utf-8-sig"))
     if psl.count < psl_source["min_entries"]:
         raise BuildError("Public Suffix List is unexpectedly small")
@@ -940,9 +945,7 @@ def build(args: Any) -> None:
                 stream.write("domain:" + name + "\n")
         smart_compilation = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-domains-smart")
         # Sources marked UDP-only stay that way and go into a separate dataset placed above Direct exceptions.
-        udp_networks = normalize_networks(
-            n for source in service_manifest["sources"] if source.get("protocols") == ["udp"] for n in (ipaddress.ip_network(p) for p in source["prefixes"])
-        )
+        udp_networks = normalize_networks(n for source in udp_sources for n in (ipaddress.ip_network(p) for p in source["prefixes"]))
         write_json(
             # An empty UDP rule compiles to UDP over all addresses, so it is dropped before compiling.
             stage / "blocked-services-udp.json",
@@ -1046,8 +1049,8 @@ def build(args: Any) -> None:
             "service_networks": service_manifest,
             # Published as a separate dataset, but kept inside service_networks so the manifest carries the same source audit.
             "service_udp": {
-                "sources": service_manifest["sources"],
-                "validation": service_manifest["validation"],
+                "sources": udp_sources,
+                "validation": udp_validation,
                 "output": udp_output,
                 "compiler": udp_compilation,
             },

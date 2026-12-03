@@ -20,6 +20,7 @@ from service_networks import (
     parse_networks,
     parse_ripe_source,
     prepare_services,
+    prepare_udp_sources,
     restore_services,
     validate_previous_services,
 )
@@ -80,7 +81,7 @@ class ServiceNetworkTests(unittest.TestCase):
             self.assertFalse(any(ip in n for n in networks if ip.version == n.version), value)
 
     def test_rule_file_source_takes_only_udp_rules(self):
-        discord = next(source for source in self.config["sources"] if source.get("protocols") == "rule-fields")
+        discord = next(source for source in self.config["protocols"]["sources"] if source["format"] == "rule-fields")
         cidrs = [f"66.22.{n}.192/26" for n in range(12)]
         self.input.write_text(
             json.dumps(
@@ -181,6 +182,19 @@ class ServiceNetworkTests(unittest.TestCase):
             changed[0].update(replacements)
             with self.subTest(change=replacements), self.assertRaises(ServiceNetworkError):
                 validate_previous_services(old, changed, self.config["validation"])
+
+    def test_udp_source_has_its_own_baseline_and_keeps_previous_snapshot_on_failure(self):
+        discord = json.loads((ROOT / "config/service-networks.json").read_text())["protocols"]
+        source = discord["sources"][0]
+        _, normal = prepare_udp_sources({"discord-voice": (self.input, {})}, {**discord, "sources": []}, self.config["validation"], None, {})
+        self.assertEqual(normal, {"baseline": "first-service-build", "warnings": [], "fetch_errors": {}})
+        prefixes = [f"66.22.{n}.192/26" for n in range(12)]
+        previous = {"service_udp": {"sources": [dict(normal, id=source["id"], url=source["url"], prefixes=prefixes)]}}
+        stats, validation = prepare_udp_sources({}, discord, self.config["validation"], previous, {source["id"]: "timeout"})
+        self.assertEqual(stats[0]["prefixes"], prefixes)
+        self.assertEqual(validation["fetch_errors"], {source["id"]: "timeout"})
+        with self.assertRaisesRegex(ServiceNetworkError, "unavailable"):
+            prepare_udp_sources({}, discord, self.config["validation"], None, {})
 
     def test_lost_ipv6_does_not_hide_behind_unchanged_ipv4(self):
         old, current = self.baseline()
