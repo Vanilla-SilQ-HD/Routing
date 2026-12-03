@@ -1,15 +1,19 @@
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import load_baseline
 import publish_release
 import validate_awg_outputs
 import validate_config
@@ -29,6 +33,8 @@ class IntegrationTests(unittest.TestCase):
         for directory in ("config", "scripts", "cache/sources", ".github/workflows"):
             (self.root / directory).mkdir(parents=True, exist_ok=True)
         (self.root / "requirements.txt").write_text("", encoding="utf-8")
+        (self.root / "requirements-dev.txt").write_text("", encoding="utf-8")
+        (self.root / "pyproject.toml").write_text("", encoding="utf-8")
         (self.root / ".github/workflows/build.yml").write_text("# fixture\n", encoding="utf-8")
         (self.root / "scripts/build.py").write_text("# fixture\n", encoding="utf-8")
         (self.root / "scripts/publish_release.py").write_text("# fixture\n", encoding="utf-8")
@@ -202,6 +208,56 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"status": "dry-run"', result.stderr)
         self.assertFalse((self.root / "release").exists())
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_previous_baseline_is_restored(self):
+        self.prepare_root()
+        args = argparse.Namespace(
+            root=str(self.root),
+            offline=True,
+            fetch_only=False,
+            previous=None,
+            previous_rules=None,
+            output=str(self.root / "dist"),
+            sing_box=str(COMPILER),
+            max_workers=1,
+            cache_max_age_days=30,
+            cache_max_bytes=1024**3,
+        )
+        with patch.dict(os.environ, {"GITHUB_SHA": COMMIT, "GITHUB_REPOSITORY": "owner/Routing"}, clear=False):
+            build.build(args)
+        manifest_bytes = (self.root / "dist/manifest.json").read_bytes()
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr("manifest.json", manifest_bytes)
+        artifact = {"id": 1, "name": "rules-manifest", "expired": False}
+        calls = {"zip": 0}
+
+        def fake_get(url, token, as_json=True, limit=0, octet_stream=False):
+            if url.endswith("/zip"):
+                calls["zip"] += 1
+                return stream.getvalue()
+            if url.endswith("/artifacts?per_page=100"):
+                return {"artifacts": [artifact]}
+            if "/actions/workflows/build.yml/runs" in url:
+                return {"workflow_runs": [{"id": 42, "event": "schedule"}]}
+            if "/releases/latest" in url:
+                return {"tag_name": "v1", "assets": [{"id": 9, "name": "blocked-domains.json.gz"}]}
+            return gzip.compress(b"rules")
+
+        (self.root / "dist/blocked-domains.json").write_bytes(b"rules")
+        previous_cwd = os.getcwd()
+        with (
+            patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/Routing", "BASELINE_BRANCH": "main", "GITHUB_TOKEN": "t", "GITHUB_RUN_ID": "1"}),
+            patch("load_baseline.get", side_effect=fake_get),
+        ):
+            try:
+                os.chdir(self.root)
+                load_baseline.main()
+            finally:
+                os.chdir(previous_cwd)
+        self.assertEqual((self.root / "previous/manifest.json").read_bytes()[:20], manifest_bytes[:20])
+        self.assertEqual((self.root / "previous/blocked-domains.json").read_bytes(), b"rules")
 
     def test_real_configuration_schemas_and_rejection(self):
         self.assertEqual(validate_config.validate_all(ROOT), [])
