@@ -133,8 +133,8 @@ class BaselineArtifactTests(unittest.TestCase):
         with patch("routing.github._redirecting_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
             response.url = "https://storage.example/file"
-            response.read.return_value = b'{"url": "https://github.com/owner/Routing/releases/assets/7"}'
-            with self.assertRaisesRegex(BuildError, "not a file"):
+            response.read.return_value = b'{"url": "https://github.com/owner/Routing/releases/assets/7", "documentation_url": "https://docs.github.com"}'
+            with self.assertRaisesRegex(BuildError, "error document"):
                 get("https://api.github.com/repos/owner/Routing/releases/assets/7", "token", as_json=False)
 
     def test_missing_latest_release_is_a_noop(self):

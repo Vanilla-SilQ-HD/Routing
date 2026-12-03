@@ -64,8 +64,9 @@ class GitHub:
             raise GitHubError(f"{method} {url.split('?')[0]}: HTTP {exc.code} {exc.reason}") from exc
         if len(payload) > limit:
             raise GitHubError("GitHub response exceeds size limit")
-        if not payload.startswith((b"PK", b"\x1f\x8b")):
-            raise GitHubError(f"{method} {url.split('?')[0]}: binary download returned {len(payload)} bytes, not a file")
+        # A JSON error answering a private asset is the classic sign the redirect rules moved again.
+        if payload.startswith(b"{") and b'"documentation_url"' in payload:
+            raise GitHubError(f"{method} {url.split('?')[0]}: GitHub returned an error document instead of the file")
         return cast("bytes", payload)
 
     @staticmethod
