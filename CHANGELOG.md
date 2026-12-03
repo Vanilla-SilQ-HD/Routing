@@ -7,6 +7,8 @@
 ## 2026-12-03
 
 ### Добавлено
+- **Пробы по IP** (`config/probes.json → ips`/`ip_expectations`): проверяют попадание контрольных адресов в `blocked-services-ip`/`blocked-registry-ip` до Direct-исключений; `Direct` требует отсутствия адреса во всех наборах.
+- Документация о пределах покрытия **YouTube** в `docs/IP-COVERAGE.md`: `googlevideo.com` и сети Google не подключаются как IP-наборы.
 - **Голос Discord** (`blocked-services-udp.srs`, пресет `routing-services-udp`): UDP-сети из hoaxisr/rulesets с условием `network: udp`. Набор ставится выше Direct-исключений, потому что в sing-box правило с несколькими наборами срабатывает по любому из них. UDP-only источники задаются в отдельном разделе `config/service-networks.json → protocols`: они не входят в `blocked-services-ip`, сравниваются с собственной базой `service_udp` в манифесте и при сбое загрузки сохраняют предыдущий проверенный снимок.
 - IP-источник **Loyalsoldier Telegram** (`telegram.txt`) в `blocked-registry-ip`, `blocked-services-ip` не меняется. IP-адреса Telegram ротируются и не всегда попадают в доменные списки; общие категории (Google, Cloudflare) намеренно не подключены.
 

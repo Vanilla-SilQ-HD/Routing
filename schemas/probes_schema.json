@@ -9,6 +9,15 @@
     "expectations": {
       "type": "object",
       "additionalProperties": {"enum": ["VPN", "Direct"]}
+    },
+    "ips": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "ip_expectations": {
+      "type": "object",
+      "additionalProperties": {"enum": ["VPN", "Direct"]}
+    },
+    "observations": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
     }
   }
 }

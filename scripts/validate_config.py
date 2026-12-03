@@ -49,6 +49,9 @@ def validate_semantics(configs: dict[str, Any]) -> list[str]:
     unknown_probes = set(probes["expectations"]) - set(probes["domains"])
     if unknown_probes:
         errors.append(f"probes.json: expectations missing from domains: {sorted(unknown_probes)}")
+    unknown_ips = set(probes.get("ip_expectations", {})) - set(probes.get("ips", []))
+    if unknown_ips:
+        errors.append(f"probes.json: ip_expectations missing from ips: {sorted(unknown_ips)}")
     errors.extend(validate_shared_root_probes(configs["policy.json"], probes))
     return errors
 

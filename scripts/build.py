@@ -757,6 +757,7 @@ def build(args: Any) -> None:
             service_errors[key["id"]] = "UDP fallback: " + service_errors[key["id"]].removeprefix("UDP fallback: ")
     # UDP sources have their own baseline, so adding one never weakens the shared IP set's checks.
     udp_sources, udp_validation = prepare_udp_sources(fetched, service_config["protocols"], policy["validation"], previous, service_errors)
+    udp_networks = normalize_networks(n for source in udp_sources for n in (ipaddress.ip_network(p) for p in source["prefixes"]))
     psl = PublicSuffixes(fetched[psl_source["id"]][0].read_text(encoding="utf-8-sig"))
     if psl.count < psl_source["min_entries"]:
         raise BuildError("Public Suffix List is unexpectedly small")
@@ -885,6 +886,22 @@ def build(args: Any) -> None:
                 "sources": [s["id"] for i, s in enumerate(sources_with_manual) if mask & (1 << i)],
             }
         )
+    ip_expectations = probe_config.get("ip_expectations", {})
+    if set(ip_expectations) - set(probe_config.get("ips", [])):
+        raise BuildError("IP probe expectations missing from probes.json ips")
+    # IP probes check the published IP sets themselves (before Direct exceptions) for a given resource.
+    ip_sets = [
+        ("blocked-services-ip", [*service_networks, *udp_networks]),
+        ("blocked-registry-ip", [*registry_networks, *registry_cidr_networks]),
+    ]
+    for value in probe_config.get("ips", []):
+        address = ipaddress.ip_address(value)
+        found = [name for name, networks in ip_sets if any(address in network for network in networks if network.version == address.version)]
+        if ip_expectations.get(value) == "VPN" and not found:
+            raise BuildError(f"IP probe regression for {value}: expected VPN, no IP set contains it")
+        if ip_expectations.get(value) == "Direct" and found:
+            raise BuildError(f"IP probe regression for {value}: expected Direct, routed by {found}")
+        probes.append({"ip": value, "base_decision": "VPN" if found else "Direct", "final_decision": "VPN" if found else "Direct", "expected": ip_expectations.get(value), "sources": found})
     lock = read_json(root / "config/tools-lock.json")
     compiler = Path(args.sing_box).resolve() if args.sing_box else root / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
     if not compiler.is_file():
@@ -945,7 +962,6 @@ def build(args: Any) -> None:
                 stream.write("domain:" + name + "\n")
         smart_compilation = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-domains-smart")
         # Sources marked UDP-only stay that way and go into a separate dataset placed above Direct exceptions.
-        udp_networks = normalize_networks(n for source in udp_sources for n in (ipaddress.ip_network(p) for p in source["prefixes"]))
         write_json(
             # An empty UDP rule compiles to UDP over all addresses, so it is dropped before compiling.
             stage / "blocked-services-udp.json",

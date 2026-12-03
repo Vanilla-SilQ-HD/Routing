@@ -119,7 +119,13 @@ class IntegrationTests(unittest.TestCase):
             },
         )
         self.write_config(
-            "probes.json", {"domains": ["blocked.example", "direct.example"], "expectations": {"blocked.example": "VPN", "direct.example": "Direct"}}
+            "probes.json",
+            {
+                "domains": ["blocked.example", "direct.example"],
+                "expectations": {"blocked.example": "VPN", "direct.example": "Direct"},
+                "ips": ["1.0.0.7", "2.0.0.1"],
+                "ip_expectations": {"1.0.0.7": "VPN", "2.0.0.1": "Direct"},
+            },
         )
         self.write_config(
             "monitoring.json",
@@ -169,6 +175,10 @@ class IntegrationTests(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_SHA": COMMIT, "GITHUB_REPOSITORY": "owner/Routing"}, clear=False):
             build.build(args)
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        ip_probes = {probe["ip"]: probe for probe in json.loads((output / "probes.json").read_text(encoding="utf-8")) if "ip" in probe}
+        self.assertEqual(ip_probes["1.0.0.7"]["final_decision"], "VPN")
+        self.assertEqual(ip_probes["1.0.0.7"]["sources"], ["blocked-services-ip"])
+        self.assertEqual(ip_probes["2.0.0.1"]["final_decision"], "Direct")
         self.assertTrue(manifest["offline_replay"])
         self.assertGreaterEqual(manifest["output"]["total_conditions"], 1000)
         for name in publish_release.DATASETS:

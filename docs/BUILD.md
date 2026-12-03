@@ -17,7 +17,8 @@ Public Suffix List используется для фильтрации широ
 [probes.json](../config/probes.json) содержит два слоя:
 
 - `domains` — наблюдения для отчёта;
-- `expectations` — обязательные решения `VPN` или `Direct` после Direct-исключений. Несовпадение останавливает сборку.
+- `expectations` — обязательные решения `VPN` или `Direct` после Direct-исключений. Несовпадение останавливает сборку;
+- `ips` и `ip_expectations` — контрольные адреса: `VPN` требует попадания в `blocked-services-ip` или `blocked-registry-ip`, `Direct` — отсутствия в обоих. Проверяются сами IP-наборы, до Direct-исключений.
 
 ### Ручные включения и исключения
 
