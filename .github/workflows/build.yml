@@ -135,7 +135,21 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           BASELINE_BRANCH: ${{ github.ref_name }}
           RESET_BASELINE: ${{ inputs.reset_baseline || false }}
-        run: python scripts/load_baseline.py
+        # Re-saving the run's manifest as its own artifact releases the newest baseline
+        # artifact from the 90-day ceiling before it ages out and blocks all future runs.
+        run: |
+          python scripts/load_baseline.py
+          if [ -f previous/manifest.json ]; then
+            mkdir -p previous-artifact
+            cp previous/manifest.json previous-artifact/manifest.json
+          fi
+      - name: Re-save the baseline manifest as this run's artifact
+        if: ${{ hashFiles('previous-artifact/manifest.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rules-manifest
+          path: previous-artifact/manifest.json
+          if-no-files-found: error
       - name: Fetch, filter, compile and validate
         shell: bash
         run: |
