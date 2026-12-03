@@ -561,8 +561,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(github.upload(1, asset)["state"], "uploaded")
         sent = github.opener.request
         self.assertEqual(sent.data, b"binary")
-        # The asset name stays in the query string; a Content-Type makes GitHub answer 415.
-        self.assertIsNone(sent.get_header("Content-type"))
+        # The asset name stays in the query string; a typed file must not fall back to urlencoded.
+        self.assertEqual(sent.get_header("Content-type"), "application/octet-stream")
         self.assertEqual(sent.get_header("Accept"), "application/vnd.github+json")
 
     def test_retention_selection_protects_latest_drafts_and_newest(self):

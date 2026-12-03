@@ -388,7 +388,9 @@ class GitHub(GitHubClient):
             raise PublishError("Release asset exceeds size limit")
         url = f"https://uploads.github.com/repos/{self.repository}/releases/{int(release_id)}/assets?"
         url += urllib.parse.urlencode({"name": path.name})
-        request = urllib.request.Request(url, data=path.read_bytes(), headers=self.headers(url), method="POST")
+        # The API rejects its own x-www-form-urlencoded default; typed files are served as octet-stream.
+        headers = {**self.headers(url), "Content-Type": "application/octet-stream" if path.suffix else "text/plain; charset=utf-8"}
+        request = urllib.request.Request(url, data=path.read_bytes(), headers=headers, method="POST")
         try:
             with self.opener.open(request, timeout=120) as response:
                 return json.loads(response.read())
