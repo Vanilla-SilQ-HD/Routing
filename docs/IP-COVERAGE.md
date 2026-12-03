@@ -19,6 +19,8 @@
 
 `blocked-registry-ip.srs` включает только публичные точные адреса `/32` и `/128`, найденные как в доменных списках, так и в отдельных источниках [ipresolve.lst](https://antifilter.download/list/ipresolve.lst), [subnet.lst](https://antifilter.download/list/subnet.lst), [community.lst](https://community.antifilter.download/list/community.lst) и [ipsum.lst](https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/ipsum.lst).
 
+Дополнительно `blocked-registry-ip.srs` включает сети Telegram из [Loyalsoldier geoip](https://github.com/Loyalsoldier/geoip) (`telegram.txt`): эти подсети принадлежат одному заблокированному сервису, поэтому общие облачные и CDN-категории не используются. Сети Telegram также лежат отдельно в `blocked-services-ip.srs`, дубликаты между наборами не страшны — их объединяет любой клиент.
+
 Сборка сохраняет исходные префиксы до нормализации и **не объединяет соседние точные адреса в подсети**. Поэтому смысл exact-правила не меняется. Приватные, специальные и malformed-записи не включаются, дубли удаляются, изменение покрытия сравнивается с предыдущим релизом.
 
 `blocked-registry-ip-cidr.srs` — отдельное необязательное дополнение с исходными широкими сетями. Оно не расширяет адресное пространство, но само по себе может захватывать посторонние ресурсы. Подключать его следует только после проверки покрытия, а не как обязательную часть основного VPN-правила.

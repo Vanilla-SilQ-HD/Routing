@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Any, cast
 
@@ -682,20 +683,28 @@ def load_configs(root: Path) -> dict[str, Any]:
 
 
 def fetch_inputs(
-    all_sources: list[dict[str, Any]], domain_inputs: list[dict[str, Any]], cache: Path, offline: bool, network: dict[str, Any], max_workers: int
+    all_sources: list[dict[str, Any]],
+    domain_inputs: list[dict[str, Any]],
+    cache: Path,
+    offline: bool,
+    network: dict[str, Any],
+    max_workers: int,
+    registry_ids: AbstractSet[str] = frozenset(),
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    """Download every input source in parallel; collect per-service fetch errors."""
+    """Download every input source in parallel; collect per-service and per-registry fetch errors."""
     fetched: dict[str, Any] = {}
     service_errors: dict[str, str] = {}
+    domain_ids = {s["id"] for s in domain_inputs}
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {s["id"]: pool.submit(fetch_source, s, cache, offline, network) for s in all_sources}
         for key, future in futures.items():
             try:
                 fetched[key] = future.result()
             except BuildError as exc:
-                if key in {s["id"] for s in domain_inputs}:
+                if key in registry_ids or key not in domain_ids:
+                    service_errors[key] = str(exc)
+                else:
                     raise
-                service_errors[key] = str(exc)
     return fetched, service_errors
 
 
@@ -706,6 +715,7 @@ def build(args: Any) -> None:
     sources_config = configs["sources_config"]
     service_config = configs["service_config"]
     registry_config = configs["registry_config"]
+    registry_ids = {source["id"] for source in registry_config["sources"]}
     policy = configs["policy"]
     popularity_config = configs["popularity_config"]
     sources = configs["sources"]
@@ -722,7 +732,7 @@ def build(args: Any) -> None:
         )
     network = policy.get("network", DEFAULT_NETWORK)
     max_workers = getattr(args, "max_workers", None) or int(network.get("max_workers", 3))
-    fetched, service_errors = fetch_inputs(all_sources, domain_inputs, cache, args.offline, network, max_workers)
+    fetched, service_errors = fetch_inputs(all_sources, domain_inputs, cache, args.offline, network, max_workers, registry_ids)
     if args.fetch_only:
         if service_errors:
             raise BuildError(f"Cannot cache every service input: {service_errors}")
@@ -732,6 +742,8 @@ def build(args: Any) -> None:
         if args.offline:
             raise BuildError(f"Offline replay is missing service inputs: {sorted(service_errors)}")
         try:
+            if registry_ids & service_errors.keys():
+                raise ValueError(f"registry IP sources failed: {sorted(registry_ids & service_errors.keys())}")
             service_networks, service_manifest = restore_services(previous, service_config, policy["validation"]["max_service_stale_hours"])
         except ValueError as exc:
             raise BuildError(f"Service download failed and stale fallback is unavailable: {service_errors}; {exc}") from exc

@@ -462,8 +462,10 @@ class PipelineStageTests(unittest.TestCase):
                 # A domain input failure is fatal.
                 with self.assertRaises(build.BuildError):
                     build.fetch_inputs([domain], [domain], cache, True, {}, 1)
-                # A service-only failure is collected, not raised.
+                # Service and registry failures are collected, not raised.
                 fetched, errors = build.fetch_inputs([service], [], cache, True, {}, 1)
+                self.assertEqual(errors, {"service": "boom"})
+                _, errors = build.fetch_inputs([service], [domain], cache, True, {}, 1, {"service"})
             self.assertEqual(fetched, {})
             self.assertEqual(errors, {"service": "boom"})
 

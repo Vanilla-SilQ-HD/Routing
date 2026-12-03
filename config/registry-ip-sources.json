@@ -60,6 +60,21 @@
       "max_ipv4_addresses": 4294967296,
       "max_ipv6_addresses": 158456325028528675187087900672,
       "description": "Сети Re-filter"
+    },
+    {
+      "id": "loyalsoldier-telegram",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/telegram.txt",
+      "format": "cidr-lines",
+      "min_entries": 8,
+      "max_entries": 50,
+      "max_bytes": 1048576,
+      "min_ipv4_entries": 1,
+      "min_ipv6_entries": 0,
+      "min_ipv4_prefix_length": 16,
+      "min_ipv6_prefix_length": 32,
+      "max_ipv4_addresses": 4294967296,
+      "max_ipv6_addresses": 158456325028528675187087900672,
+      "description": "Сети Telegram из Loyalsoldier geoip"
     }
   ]
 }

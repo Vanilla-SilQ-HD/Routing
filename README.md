@@ -248,6 +248,7 @@ https://vanilla-silq-hd.github.io/Routing/routing-direct-exceptions.srs
 Общие категории вроде «все соцсети» или «все СМИ» намеренно не используются: они включают доступные в России ресурсы. Например, `vk.com`, `ok.ru`, `ria.ru`, `rt.com` и `cnn.com` должны идти напрямую; это закреплено обязательными probes. SRS-зеркала уже подключённых источников и дубликаты агрегаторов не добавляются, поскольку не дают нового покрытия.
 
 Отдельные IP-источники: [ipresolve.lst](https://antifilter.download/list/ipresolve.lst), [subnet.lst](https://antifilter.download/list/subnet.lst), [community.lst](https://community.antifilter.download/list/community.lst) и [ipsum.lst](https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/ipsum.lst).
+К ним добавлены сети Telegram из [Loyalsoldier geoip](https://github.com/Loyalsoldier/geoip).
 
 Antifilter full уже включает community и Re-filter: отдельная загрузка нужна для свежих дополнений и происхождения записей, а не для независимого подтверждения. Дубли и условия, покрытые существующим suffix, удаляются без потери покрытия. Целые зоны и общие платформы фильтруются по [Public Suffix List](https://publicsuffix.org/) и [политике проекта](config/policy.json).
 
@@ -316,6 +317,7 @@ GitHub Actions проверяет источники четыре раза в с
 | Источник | Лицензия / условия |
 | --- | --- |
 | Antifilter (full, community, ipresolve, subnet) | Публичные блок-листы RunetFreedom; свободное использование с указанием источника |
+| Loyalsoldier geoip | [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) — MIT |
 | Re-filter / ipsum | [Re-filter-lists](https://github.com/1andrevich/Re-filter-lists) — условия репозитория |
 | itdog allow-domains | [allow-domains](https://github.com/itdoginfo/allow-domains) — условия репозитория |
 | hoaxisr / vernette rulesets (RKN, unavailable, сервисы) | [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets) — условия репозитория |
