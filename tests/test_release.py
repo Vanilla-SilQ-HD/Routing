@@ -534,6 +534,36 @@ class ReleaseTests(unittest.TestCase):
         github.opener = FakeOpener()
         self.assertIsNone(github.delete_release(10) and None)
 
+    def test_upload_sends_bytes_with_json_accept(self):
+        from publish_release import GitHub
+
+        class Response:
+            def read(self):
+                return b'{"state": "uploaded", "name": "x.srs"}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        class FakeOpener:
+            def open(self, request, timeout):
+                self.request = request
+                return Response()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            asset = Path(temporary) / "x.srs"
+            asset.write_bytes(b"binary")
+            github = GitHub("owner/Routing", "token")
+            github.opener = FakeOpener()
+            self.assertEqual(github.upload(1, asset)["state"], "uploaded")
+        sent = github.opener.request
+        self.assertEqual(sent.data, b"binary")
+        # The asset name stays in the query string; a Content-Type makes GitHub answer 415.
+        self.assertIsNone(sent.get_header("Content-type"))
+        self.assertEqual(sent.get_header("Accept"), "application/vnd.github+json")
+
     def test_retention_selection_protects_latest_drafts_and_newest(self):
         from publish_release import releases_to_prune
 

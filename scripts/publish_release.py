@@ -320,13 +320,9 @@ def prepare_assets(
 
 
 class GitHub(GitHubClient):
-    def api(self, method: str, url: str, data: bytes | None = None, binary: bool = False, limit: int = MAX_ASSET_BYTES, upload: bool = False) -> Any:
-        if upload:
-            if data is not None:
-                raise PublishError("Uploads carry no JSON body")
-            return super().request(method, url, octet_stream=True)
+    def api(self, method: str, url: str, data: bytes | None = None, binary: bool = False, limit: int = MAX_ASSET_BYTES) -> Any:
         try:
-            return super().request(method, url, data, limit=limit, octet_stream=binary)
+            return super().request(method, url, data, limit=limit, binary=binary)
         except GitHubError as exc:
             raise PublishError(str(exc)) from exc
 
@@ -391,7 +387,10 @@ class GitHub(GitHubClient):
         if path.stat().st_size > MAX_ASSET_BYTES:
             raise PublishError("Release asset exceeds size limit")
         url = f"https://uploads.github.com/repos/{self.repository}/releases/{int(release_id)}/assets?"
-        return self.api("POST", url + urllib.parse.urlencode({"name": path.name}), path.read_bytes(), upload=True)
+        url += urllib.parse.urlencode({"name": path.name})
+        request = urllib.request.Request(url, data=path.read_bytes(), headers=self.headers(), method="POST")
+        with self.opener.open(request, timeout=120) as response:
+            return json.loads(response.read())
 
     def download(self, asset: dict[str, Any], limit: int = MAX_ASSET_BYTES) -> bytes:
         return cast(bytes, self.api("GET", self.base + f"/releases/assets/{int(asset['id'])}", binary=True, limit=limit))

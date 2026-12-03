@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 def get(url: str, token: str, as_json: bool = True, limit: int = 4 * 1024 * 1024, octet_stream: bool = False) -> Any:
     try:
-        return GitHub(REPOSITORY, token).request("GET", url, limit=limit, octet_stream=octet_stream or not as_json)
+        return GitHub(REPOSITORY, token).request("GET", url, limit=limit, binary=octet_stream or not as_json)
     except GitHubError as exc:
         raise BuildError(str(exc)) from exc
 

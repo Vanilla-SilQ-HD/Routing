@@ -61,6 +61,7 @@ class BaselineArtifactTests(unittest.TestCase):
         self.assertEqual(asset_request.get_header("Accept"), "application/octet-stream")
         # Artifact ZIPs are binary too: GitHub rejects a JSON Accept header for them.
         self.assertEqual(artifact_request.get_header("Accept"), "application/octet-stream")
+        self.assertEqual(artifact_request.get_header("X-github-api-version"), "2022-11-28")
 
     def test_previous_rules_are_restored_from_the_latest_release(self):
         rules = b'{"version":3,"rules":[{"domain":["example.com"]}]}\n'
