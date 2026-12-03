@@ -47,6 +47,8 @@ class GitHub:
             if missing_ok and exc.code == 404:
                 return None
             raise GitHubError(f"{method} {url.split('?')[0]}: HTTP {exc.code} {exc.reason}") from exc
+        if binary and not payload.startswith((b"PK", b"\x1f\x8b")):
+            raise GitHubError(f"{method} {url.split('?')[0]}: binary download returned {len(payload)} bytes, not a file")
         if len(payload) > limit:
             raise GitHubError("GitHub response exceeds size limit")
         if binary:

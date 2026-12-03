@@ -52,7 +52,7 @@ class BaselineArtifactTests(unittest.TestCase):
     def test_binary_downloads_use_the_json_accept_header(self):
         with patch("routing.github.urllib.request.build_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
-            response.read.return_value = b"{}"
+            response.read.return_value = b"PK\x03\x04"
             get("https://api.github.com/repos/owner/Routing/releases/assets/7", "token", as_json=False, octet_stream=True)
             asset_request = factory.return_value.open.call_args.args[0]
             factory.reset_mock()
@@ -112,6 +112,13 @@ class BaselineArtifactTests(unittest.TestCase):
             response.read.return_value = b"x" * 101
             with self.assertRaises(BuildError):
                 get("https://api.github.com/repos/owner/Routing", "token", limit=100)
+
+    def test_binary_download_rejects_a_json_body(self):
+        with patch("load_baseline.urllib.request.build_opener") as factory:
+            response = factory.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b'{"url": "https://github.com/owner/Routing/releases/assets/7"}'
+            with self.assertRaisesRegex(BuildError, "not a file"):
+                get("https://api.github.com/repos/owner/Routing/releases/assets/7", "token", as_json=False)
 
     def test_missing_latest_release_is_a_noop(self):
         with patch("load_baseline.get", return_value=None):
