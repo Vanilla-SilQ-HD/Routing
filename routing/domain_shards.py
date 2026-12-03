@@ -16,48 +16,26 @@ def shard_key(domain: str) -> str:
     return first if first and first in string.ascii_lowercase + string.digits else "_"
 
 
-def _rules(payload: dict[str, Any]) -> dict[str, list[str]]:
-    result: dict[str, list[str]] = {"domain": [], "domain_suffix": []}
-    for rule in payload.get("rules", []):
-        if not isinstance(rule, dict):
-            continue
-        for kind in result:
-            values = rule.get(kind, [])
-            if isinstance(values, list):
-                result[kind].extend(str(value) for value in values)
-    return {kind: sorted(set(values)) for kind, values in result.items()}
-
-
 def write_domain_shards(source: Path, destination: Path) -> dict[str, Any]:
     """Write one compact shard per first character and return its index."""
     payload = json.loads(source.read_text(encoding="utf-8"))
-    rules = _rules(payload)
     grouped: dict[str, dict[str, list[str]]] = {}
-    for kind, values in rules.items():
-        for value in values:
-            grouped.setdefault(shard_key(value), {"domain": [], "domain_suffix": []})[kind].append(value)
-
+    total = {"domain": 0, "domain_suffix": 0}
+    for rule in payload.get("rules", []):
+        for kind in ("domain", "domain_suffix"):
+            values = rule.get(kind, []) if isinstance(rule, dict) else []
+            for value in values if isinstance(values, list) else []:
+                grouped.setdefault(shard_key(value), {"domain": [], "domain_suffix": []})[kind].append(value)
     destination.mkdir(parents=True, exist_ok=True)
     shards: dict[str, dict[str, int]] = {}
-    for key in sorted(grouped):
-        shard = grouped[key]
-        target = destination / f"{key}.json"
-        target.write_text(
-            json.dumps(
-                {"version": payload.get("version", 1), "rules": [shard]},
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            + "\n",
+    for key, shard in grouped.items():
+        shard = {kind: sorted(set(values)) for kind, values in shard.items()}
+        (destination / f"{key}.json").write_text(
+            json.dumps({"version": payload.get("version", 1), "rules": [shard]}, ensure_ascii=False, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
         shards[key] = {kind: len(values) for kind, values in shard.items()}
-
-    index = {
-        "version": payload.get("version", 1),
-        "source": "blocked-domains.json",
-        "shards": shards,
-        "total": {kind: len(values) for kind, values in rules.items()},
-    }
+        total = {kind: total.get(kind, 0) + len(shard[kind]) for kind in shard}
+    index = {"version": payload.get("version", 1), "source": "blocked-domains.json", "shards": shards, "total": total}
     (destination / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return index

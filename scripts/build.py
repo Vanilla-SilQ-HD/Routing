@@ -159,7 +159,6 @@ def fetch_source(source: dict[str, Any], cache: str | Path, offline: bool = Fals
                     "url": source["url"],
                     "effective_url": response.url,
                     "fetched_at": utc_now(),
-                    "bytes": size,
                     "sha256": digest.hexdigest(),
                     "last_modified": response.headers.get("Last-Modified"),
                     "etag": response.headers.get("ETag"),
@@ -335,10 +334,7 @@ def validate_previous(
     original_suffix: dict[str, int] | None = None,
     exact: dict[str, int] | None = None,
     suffix: dict[str, int] | None = None,
-    parsed_domains: Any | None = None,
-    fetched: dict[str, Any] | None = None,
     cache: Path | None = None,
-    sources_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if previous is None:
         return {"baseline": "first-build", "warnings": ["First build has no previous published version to compare."]}
@@ -392,18 +388,14 @@ def validate_previous(
                 f"Large coverage growth staged for review: {before} -> {count}",
                 *[
                     f"Source {sid} dropped from {len(prev)} to {current['unique_conditions']}; removed domains covered elsewhere"
-                    for sid, prev in [
-                        (sid, previous_sources[sid]) for sid in uncovered_by_source
-                    ]
+                    for sid, prev in [(sid, previous_sources[sid]) for sid in uncovered_by_source]
                 ],
             ],
         }
     return {"baseline": "previous-successful-or-approved-manifest", "baseline_built_at": previous["built_at"], "warnings": []}
 
 
-def _removed_domains(
-    source_id: str, cache: Path | None, previous: dict[str, Any] | None = None
-) -> set[str]:
+def _removed_domains(source_id: str, cache: Path | None, previous: dict[str, Any] | None = None) -> set[str]:
     """Domains present in the previous cached version of a source but absent now."""
     if cache is None:
         return set()
@@ -414,20 +406,12 @@ def _removed_domains(
         previous_data = read_json(cache_path)
     except (OSError, ValueError):
         return set()
-    previous_domains = set(previous_data.get("exact", [])) | set(previous_data.get("suffix", []))
-    return previous_domains
+    return set(previous_data.get("exact", [])) | set(previous_data.get("suffix", []))
 
 
-def _uncovered_domains(
-    removed: set[str], exact: dict[str, int], suffix: dict[str, int]
-) -> list[str]:
+def _uncovered_domains(removed: set[str], exact: dict[str, int], suffix: dict[str, int]) -> list[str]:
     """Return removed domains that no source in the current build still covers."""
-    uncovered = []
-    for domain in sorted(removed):
-        covered = match_rule(domain, exact, suffix)
-        if not covered:
-            uncovered.append(domain)
-    return uncovered
+    return [domain for domain in sorted(removed) if not match_rule(domain, exact, suffix)]
 
 
 def read_manual_rules(
@@ -820,10 +804,7 @@ def build(args: Any) -> None:
         original_suffix=original_suffix,
         exact=exact,
         suffix=suffix,
-        parsed_domains=parsed_domains,
-        fetched=fetched,
         cache=cache,
-        sources_config=sources_config,
     )
     if review_warnings:
         validation.setdefault("warnings", []).extend(review_warnings)
@@ -892,16 +873,13 @@ def build(args: Any) -> None:
     previous_rules = read_json(args.previous_rules) if args.previous_rules else None
     if previous_rules is None and args.previous:
         previous_rules_path = Path(args.previous).with_name("blocked-domains.json")
-        if previous_rules_path.is_file():
-            previous_rules = read_json(previous_rules_path)
-        else:
-            # A restored baseline manifest without its domain rules means the semantic
-            # diff would silently degrade to a first-build. Refuse to continue so the
-            # "no hidden coverage loss" guarantee actually holds.
+        if not previous_rules_path.is_file():
+            # Refuse a silent first-build diff so the "no hidden coverage loss" guarantee holds.
             raise BuildError(
                 "Baseline manifest was restored but previous/blocked-domains.json is missing; "
                 "the semantic diff cannot be computed. Restore the rules or reset the baseline explicitly."
             )
+        previous_rules = read_json(previous_rules_path)
     domain_diff = make_domain_diff(previous_rules, exact, suffix, original_exact, original_suffix, sources_with_manual)
     target = Path(args.output).resolve() if args.output else root / "dist"
     if target.exists() and any(target.iterdir()):
@@ -1153,9 +1131,7 @@ def main() -> None:
     parser.add_argument("--offline", action="store_true", help="Replay only SHA-256-verified cached inputs; no network")
     parser.add_argument("--fetch-only", action="store_true")
     parser.add_argument("--previous", help="Previous successful/approved manifest.json for drift guards")
-    parser.add_argument(
-        "--allow-large-change", action="store_true", help="Stage a large coverage growth as a candidate pre-release instead of failing"
-    )
+    parser.add_argument("--allow-large-change", action="store_true", help="Stage a large coverage growth as a candidate pre-release instead of failing")
     parser.add_argument(
         "--allow-source-drop",
         action="store_true",

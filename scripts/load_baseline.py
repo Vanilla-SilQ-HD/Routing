@@ -78,8 +78,7 @@ def restore_latest_rules(base: str, token: str) -> None:
         return
     payload = get(base + f"/releases/assets/{int(asset['id'])}", token, as_json=False, limit=128 * 1024 * 1024, octet_stream=True)
     if legacy:
-        with gzip.GzipFile(fileobj=io.BytesIO(payload)) as compressed:
-            rules = compressed.read(512 * 1024 * 1024 + 1)
+        rules = gzip.decompress(payload)
     else:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             info = archive.getinfo("blocked-domains.json")

@@ -96,9 +96,7 @@ class PublicSuffixes:
         already-registrable input is returned unchanged."""
         for parent in parents(name):
             if self.is_public_suffix(parent):
-                index = name[: len(name) - len(parent) - 1]
-                # One label before the public suffix.
-                return index.split(".")[-1] + "." + parent
+                return name[: len(name) - len(parent) - 1].split(".")[-1] + "." + parent
         return name
 
 

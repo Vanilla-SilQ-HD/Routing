@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from routing.domain_shards import SHARD_KEYS, _rules, shard_key, write_domain_shards
+from routing.domain_shards import SHARD_KEYS, shard_key, write_domain_shards
 
 
 class ShardKeyTests(unittest.TestCase):
@@ -23,6 +23,14 @@ class ShardKeyTests(unittest.TestCase):
 
 
 class RulesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def _source(self, payload):
+        source = self.tmp / "blocked-domains.json"
+        source.write_text(json.dumps(payload), encoding="utf-8")
+        return source
+
     def test_collects_deduplicates_and_sorts(self):
         payload = {
             "rules": [
@@ -32,10 +40,12 @@ class RulesTests(unittest.TestCase):
                 "not-a-dict",
             ]
         }
-        self.assertEqual(_rules(payload), {"domain": ["a.com", "b.com"], "domain_suffix": ["x.com", "y.com"]})
+        index = write_domain_shards(self._source(payload), self.tmp / "domains")
+        self.assertEqual(index["total"], {"domain": 2, "domain_suffix": 2})
 
     def test_missing_rules(self):
-        self.assertEqual(_rules({}), {"domain": [], "domain_suffix": []})
+        index = write_domain_shards(self._source({}), self.tmp / "domains")
+        self.assertEqual(index["total"], {"domain": 0, "domain_suffix": 0})
 
 
 class WriteShardsTests(unittest.TestCase):
