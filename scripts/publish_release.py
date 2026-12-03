@@ -389,8 +389,11 @@ class GitHub(GitHubClient):
         url = f"https://uploads.github.com/repos/{self.repository}/releases/{int(release_id)}/assets?"
         url += urllib.parse.urlencode({"name": path.name})
         request = urllib.request.Request(url, data=path.read_bytes(), headers=self.headers(url), method="POST")
-        with self.opener.open(request, timeout=120) as response:
-            return json.loads(response.read())
+        try:
+            with self.opener.open(request, timeout=120) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            raise PublishError(f"Upload of {path.name} failed: HTTP {exc.code} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
 
     def download(self, asset: dict[str, Any], limit: int = MAX_ASSET_BYTES) -> bytes:
         return cast(bytes, self.api("GET", self.base + f"/releases/assets/{int(asset['id'])}", binary=True, limit=limit))
