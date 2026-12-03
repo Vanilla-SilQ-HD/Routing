@@ -12,7 +12,6 @@ import re
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -20,8 +19,11 @@ from typing import Any
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from routing.net import CredentialSafeRedirect
+from routing.github import GitHub, GitHubError
+from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
 from routing.util import write_json
+
+REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "owner/Routing")
 
 try:
     from .build import BuildError
@@ -35,23 +37,10 @@ logger = logging.getLogger(__name__)
 
 
 def get(url: str, token: str, as_json: bool = True, limit: int = 4 * 1024 * 1024, octet_stream: bool = False) -> Any:
-    if urllib.parse.urlsplit(url).hostname != "api.github.com":
-        raise BuildError("Credentials may only be sent to api.github.com")
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Authorization": "Bearer " + token,
-            "User-Agent": "selective-vpn-rules/1",
-            "Accept": "application/octet-stream" if octet_stream else "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    )
-    opener = urllib.request.build_opener(CredentialSafeRedirect())
-    with opener.open(request, timeout=120) as response:
-        payload = response.read(limit + 1)
-        if len(payload) > limit:
-            raise BuildError("Baseline response exceeds size limit")
-    return json.loads(payload) if as_json else payload
+    try:
+        return GitHub(REPOSITORY, token).request("GET", url, limit=limit, octet_stream=octet_stream or not as_json)
+    except GitHubError as exc:
+        raise BuildError(str(exc)) from exc
 
 
 def read_manifest_zip(payload: bytes) -> Any:
@@ -63,13 +52,9 @@ def read_manifest_zip(payload: bytes) -> Any:
 
 
 def restore_latest_rules(base: str, token: str) -> None:
-    try:
-        latest = get(base + "/releases/latest", token)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            exc.close()
-            return
-        raise
+    latest = get(base + "/releases/latest", token)
+    if latest is None:
+        return
     assets = {asset["name"]: asset for asset in latest.get("assets", [])}
     legacy = assets.get("blocked-domains.json.gz")
     evidence = assets.get("routing-evidence.zip")
@@ -100,7 +85,7 @@ def main() -> None:
             raise BuildError("Baseline reset is allowed only on explicit manual runs")
         logger.info("Explicit manual baseline reset: candidate will be labelled first-build.")
         return
-    repository = os.environ["GITHUB_REPOSITORY"]
+    repository = REPOSITORY
     branch = os.environ["BASELINE_BRANCH"]
     token = os.environ["GITHUB_TOKEN"]
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):

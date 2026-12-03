@@ -13,7 +13,6 @@ import shutil
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any, cast
@@ -25,7 +24,9 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 
 from routing.datasets import DATASET_NAMES, dataset_sizes
 from routing.datasets import DATASETS as DATASET_REGISTRY
-from routing.net import CredentialSafeRedirect
+from routing.github import GitHub as GitHubClient
+from routing.github import GitHubError
+from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
 from routing.util import file_sha256 as sha256
 from routing.util import json_bytes
 
@@ -318,49 +319,25 @@ def prepare_assets(
     return metadata
 
 
-class GitHub:
-    def __init__(self, repository: str, token: str) -> None:
-        self.repository, self.token = repository, token
-        self.base = f"https://api.github.com/repos/{repository}"
-        self.opener = urllib.request.build_opener(CredentialSafeRedirect())
-
-    def request(self, method: str, url: str, data: bytes | None = None, binary: bool = False, limit: int = MAX_ASSET_BYTES, upload: bool = False) -> Any:
-        parsed = urllib.parse.urlsplit(url)
-        if parsed.scheme != "https" or parsed.netloc not in {"api.github.com", "uploads.github.com"}:
-            raise PublishError("Refusing to send credentials outside GitHub API hosts")
-        headers = {
-            "Authorization": "Bearer " + self.token,
-            "User-Agent": "Routing-release/1",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "Cache-Control": "no-cache",
-            "Accept": "application/octet-stream" if binary else "application/vnd.github+json",
-        }
-        if data is not None:
-            headers["Content-Type"] = "application/octet-stream" if upload else "application/json"
-        request = urllib.request.Request(url, data=data, headers=headers, method=method)
-        with self.opener.open(request, timeout=120) as response:
-            payload = response.read(limit + 1)
-        if len(payload) > limit:
-            raise PublishError("GitHub response exceeds size limit")
-        if binary:
-            return payload
-        if not payload:
-            return None
-        return json.loads(payload)
+class GitHub(GitHubClient):
+    def api(self, method: str, url: str, data: bytes | None = None, binary: bool = False, limit: int = MAX_ASSET_BYTES, upload: bool = False) -> Any:
+        if upload:
+            if data is not None:
+                raise PublishError("Uploads carry no JSON body")
+            return super().request(method, url, octet_stream=True)
+        try:
+            return super().request(method, url, data, limit=limit, octet_stream=binary)
+        except GitHubError as exc:
+            raise PublishError(str(exc)) from exc
 
     def latest(self) -> dict[str, Any] | None:
-        try:
-            return cast(dict[str, Any] | None, self.request("GET", self.base + "/releases/latest"))
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                return None
-            raise
+        return self.release_by_tag("latest")
 
     def list_all_releases(self) -> list[dict[str, Any]]:
         releases = []
         page = 1
         while True:
-            batch = self.request("GET", self.base + f"/releases?per_page=100&page={page}")
+            batch = self.api("GET", self.base + f"/releases?per_page=100&page={page}")
             if not isinstance(batch, list):
                 raise PublishError("Unexpected releases listing response")
             releases.extend(batch)
@@ -369,7 +346,7 @@ class GitHub:
             page += 1
 
     def delete_release(self, release_id: int, tag: str | None = None) -> bool:
-        self.request("DELETE", self.base + f"/releases/{int(release_id)}")
+        self.api("DELETE", self.base + f"/releases/{int(release_id)}")
         if tag:
             self.delete_tag(tag)
         return True
@@ -378,14 +355,14 @@ class GitHub:
         """Delete a project-owned git tag ref. Foreign tags are never touched."""
         if not is_project_tag(tag):
             raise PublishError(f"Refusing to delete a non-project tag: {tag}")
-        self.request("DELETE", self.base + "/git/refs/tags/" + urllib.parse.quote(tag, safe=""))
+        self.api("DELETE", self.base + "/git/refs/tags/" + urllib.parse.quote(tag, safe=""))
         return True
 
     def list_tags(self) -> list[str]:
         tags: list[str] = []
         page = 1
         while True:
-            batch = self.request("GET", self.base + f"/tags?per_page=100&page={page}")
+            batch = self.api("GET", self.base + f"/tags?per_page=100&page={page}")
             if not isinstance(batch, list):
                 raise PublishError("Unexpected tags listing response")
             tags.extend(str(item["name"]) for item in batch)
@@ -394,7 +371,7 @@ class GitHub:
             page += 1
 
     def create_draft(self, tag: str, commit: str, title: str, body: str, prerelease: bool = False) -> Any:
-        return self.request(
+        return self.api(
             "POST",
             self.base + "/releases",
             json_bytes(
@@ -414,13 +391,13 @@ class GitHub:
         if path.stat().st_size > MAX_ASSET_BYTES:
             raise PublishError("Release asset exceeds size limit")
         url = f"https://uploads.github.com/repos/{self.repository}/releases/{int(release_id)}/assets?"
-        return self.request("POST", url + urllib.parse.urlencode({"name": path.name}), path.read_bytes(), upload=True)
+        return self.api("POST", url + urllib.parse.urlencode({"name": path.name}), path.read_bytes(), upload=True)
 
     def download(self, asset: dict[str, Any], limit: int = MAX_ASSET_BYTES) -> bytes:
-        return cast(bytes, self.request("GET", self.base + f"/releases/assets/{int(asset['id'])}", binary=True, limit=limit))
+        return cast(bytes, self.api("GET", self.base + f"/releases/assets/{int(asset['id'])}", binary=True, limit=limit))
 
     def publish(self, release_id: int, prerelease: bool = False) -> Any:
-        return self.request(
+        return self.api(
             "PATCH",
             self.base + f"/releases/{int(release_id)}",
             json_bytes({"draft": False, "prerelease": prerelease, "make_latest": "false" if prerelease else "true"}),

@@ -2,7 +2,9 @@ import copy
 import hashlib
 import sys
 import tempfile
+import types
 import unittest
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -27,6 +29,23 @@ from publish_release import (
 )
 
 from build import validate_previous
+
+
+class GitHubClientTests(unittest.TestCase):
+    def test_release_by_tag_returns_none_only_on_404(self):
+        from routing.github import GitHub
+
+        def respond(code):
+            def open_url(request, timeout):
+                raise urllib.error.HTTPError(request.full_url, code, "error", {}, None)
+
+            github = GitHub("owner/Routing", "token")
+            github.opener = types.SimpleNamespace(open=open_url)
+            return github
+
+        self.assertIsNone(respond(404).release_by_tag("candidate-2026.11.20-1-1"))
+        with self.assertRaises(urllib.error.HTTPError):
+            respond(500).release_by_tag("candidate-2026.11.20-1-1")
 
 
 class FakeGitHub:

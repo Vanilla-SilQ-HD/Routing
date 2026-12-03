@@ -50,15 +50,17 @@ class BaselineArtifactTests(unittest.TestCase):
             handler.redirect_request(request, None, 302, "Found", {}, "http://storage.example/file")
 
     def test_binary_download_uses_octet_stream_accept_header(self):
-        with patch("load_baseline.urllib.request.build_opener") as factory:
+        with patch("routing.github.urllib.request.build_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
             response.read.return_value = b"{}"
             get("https://api.github.com/repos/owner/Routing/releases/assets/7", "token", as_json=False, octet_stream=True)
             asset_request = factory.return_value.open.call_args.args[0]
+            factory.reset_mock()
             get("https://api.github.com/repos/owner/Routing/actions/artifacts/7/zip", "token", as_json=False)
             artifact_request = factory.return_value.open.call_args.args[0]
         self.assertEqual(asset_request.get_header("Accept"), "application/octet-stream")
-        self.assertEqual(artifact_request.get_header("Accept"), "application/vnd.github+json")
+        # Artifact ZIPs are binary too: GitHub rejects a JSON Accept header for them.
+        self.assertEqual(artifact_request.get_header("Accept"), "application/octet-stream")
 
     def test_previous_rules_are_restored_from_the_latest_release(self):
         rules = b'{"version":3,"rules":[{"domain":["example.com"]}]}\n'
@@ -111,8 +113,7 @@ class BaselineArtifactTests(unittest.TestCase):
                 get("https://api.github.com/repos/owner/Routing", "token", limit=100)
 
     def test_missing_latest_release_is_a_noop(self):
-        error = urllib.error.HTTPError("https://api.github.com/x", 404, "Not Found", {}, None)
-        with patch("load_baseline.get", side_effect=error):
+        with patch("load_baseline.get", return_value=None):
             self.assertIsNone(restore_latest_rules("https://api.github.com/repos/owner/Routing", "token"))
 
     def test_release_without_rule_assets_is_a_noop(self):
@@ -131,7 +132,8 @@ class BaselineArtifactTests(unittest.TestCase):
         from load_baseline import main
 
         with (
-            patch.dict(os.environ, {"GITHUB_REPOSITORY": "bad/name!", "BASELINE_BRANCH": "main", "GITHUB_TOKEN": "token"}, clear=True),
+            patch("load_baseline.REPOSITORY", "bad/name!"),
+            patch.dict(os.environ, {"BASELINE_BRANCH": "main", "GITHUB_TOKEN": "token"}, clear=True),
             self.assertRaises(BuildError),
         ):
             main()
