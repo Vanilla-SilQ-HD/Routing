@@ -58,6 +58,7 @@
     "minimum_output_domains": 500000,
     "max_source_drop_fraction": 0.20,
     "max_source_growth_fraction": 0.50,
+    "source_growth_tolerance": 20,
     "max_output_drop_fraction": 0.20,
     "max_output_growth_fraction": 0.50,
     "max_previous_age_days": 7,

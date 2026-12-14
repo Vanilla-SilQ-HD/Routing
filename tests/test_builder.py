@@ -342,12 +342,26 @@ class BaselineGuardTests(unittest.TestCase):
     def test_normal_update_passes(self):
         self.assertEqual(self.validate()["warnings"], [])
 
-    def test_source_loss_growth_and_output_loss_stop_update(self):
+    def test_source_loss_and_growth_stop_update(self):
         for count in [0, 100, 799, 1501, 1000000]:
-            with self.subTest(count=count), self.assertRaises(build.BuildError):
+            with self.subTest(count=count), self.assertRaisesRegex(build.BuildError, "Unexpected source size change: a"):
                 self.validate(count)
-        with self.assertRaises(build.BuildError):
-            self.validate(700, [{"id": "a", "unique_conditions": 1000}])
+
+    def test_small_source_growth_uses_absolute_tolerance(self):
+        self.policy["validation"]["source_growth_tolerance"] = 20
+        previous = dict(self.previous, sources=[{"id": "service-kinopub", "unique_conditions": 12}])
+        for size in (26, 32):
+            with self.subTest(size=size):
+                result = self.validate(stats=[{"id": "service-kinopub", "unique_conditions": size}], previous=previous)
+                self.assertEqual(result["warnings"], [])
+        for size in (9, 33):
+            with self.subTest(size=size), self.assertRaisesRegex(build.BuildError, f"Unexpected source size change: service-kinopub 12 -> {size}$"):
+                self.validate(stats=[{"id": "service-kinopub", "unique_conditions": size}], previous=previous)
+
+    def test_output_loss_and_growth_stop_update(self):
+        for count in (700, 1501):
+            with self.subTest(count=count), self.assertRaisesRegex(build.BuildError, "Unexpected output size change: 1000 ->"):
+                self.validate(count, [{"id": "a", "unique_conditions": 1000}])
 
     def test_missing_source_or_stale_baseline_requires_review(self):
         with self.assertRaises(build.BuildError):
@@ -366,7 +380,9 @@ class BaselineGuardTests(unittest.TestCase):
         # becomes a review candidate instead of an error.
         result = build.validate_previous(self.previous, [{"id": "a", "unique_conditions": 5000}], 5000, self.policy, self.now, allow_large_change=True)
         self.assertEqual(result["baseline"], "large-change-candidate")
-        self.assertTrue(any("Large coverage growth" in w for w in result["warnings"]))
+        self.assertIn("Large coverage growth staged for review", result["warnings"][0])
+        self.assertIn("Unexpected source size change: a 1000 -> 5000", result["warnings"][0])
+        self.assertIn("Unexpected output size change: 1000 -> 5000", result["warnings"][0])
         # A drop is fatal even with the flag: it may hide lost coverage.
         with self.assertRaises(build.BuildError):
             build.validate_previous(self.previous, [{"id": "a", "unique_conditions": 100}], 100, self.policy, self.now, allow_large_change=True)

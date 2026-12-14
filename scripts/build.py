@@ -349,49 +349,41 @@ def validate_previous(
     previous_sources = {s["id"]: s for s in previous["sources"]}
     if set(previous_sources) != {s["id"] for s in stats}:
         raise BuildError("Source composition changed; explicit baseline review required")
-    oversized = False
-    uncovered_by_source: dict[str, list[str]] = {}
+    review_reasons = []
+    source_growth_tolerance = v.get("source_growth_tolerance", 0)
     for current in stats:
         source_id = current["id"]
         before = previous_sources[source_id]["unique_conditions"]
-        if not before or current["unique_conditions"] < before * (1 - v["max_source_drop_fraction"]):
+        after = current["unique_conditions"]
+        source_size_change = f"Unexpected source size change: {source_id} {before} -> {after}"
+        if not before or after < before * (1 - v["max_source_drop_fraction"]):
             # A shrinking source is not fatal if its removed domains remain covered by
             # other sources. Check coverage before failing; otherwise raise so the
             # maintainer reviews intentionally (use --allow-source-drop after review).
             removed = _removed_domains(source_id, cache)
             uncovered = _uncovered_domains(removed, exact or {}, suffix or {})
-            if uncovered:
-                uncovered_by_source[source_id] = uncovered
             if allow_source_drop and not uncovered:
-                oversized = True
+                review_reasons.append(source_size_change)
                 continue
-            raise BuildError(
-                f"Unexpected source size change: {source_id} {before} -> {current['unique_conditions']}"
-                + (f"; {len(uncovered)} removed domains are not covered by other sources" if uncovered else "")
-            )
-        if current["unique_conditions"] > before * (1 + v["max_source_growth_fraction"]):
-            oversized = True
+            raise BuildError(source_size_change + (f"; {len(uncovered)} removed domains are not covered by other sources" if uncovered else ""))
+        if after - before > max(source_growth_tolerance, before * v["max_source_growth_fraction"]):
+            review_reasons.append(source_size_change)
     before = previous["output"]["total_conditions"]
+    output_size_change = f"Unexpected output size change: {before} -> {count}"
     if not before or count < before * (1 - v["max_output_drop_fraction"]):
-        raise BuildError(f"Unexpected output size change: {before} -> {count}")
+        raise BuildError(output_size_change)
     if count > before * (1 + v["max_output_growth_fraction"]):
-        oversized = True
-    if oversized:
+        review_reasons.append(output_size_change)
+    if review_reasons:
         if not allow_large_change and not allow_source_drop:
-            raise BuildError(f"Unexpected output size change: {before} -> {count}")
+            raise BuildError(", ".join(review_reasons))
         # A large growth or an allowed source shrink is staged as a candidate pre-release
         # instead of failing, so a maintainer can review the diff and promote it explicitly.
         # Never becomes Latest.
         return {
             "baseline": "large-change-candidate",
             "baseline_built_at": previous["built_at"],
-            "warnings": [
-                f"Large coverage growth staged for review: {before} -> {count}",
-                *[
-                    f"Source {sid} dropped from {len(prev)} to {current['unique_conditions']}; removed domains covered elsewhere"
-                    for sid, prev in [(sid, previous_sources[sid]) for sid in uncovered_by_source]
-                ],
-            ],
+            "warnings": ["Large coverage growth staged for review: " + ", ".join(review_reasons)],
         }
     return {"baseline": "previous-successful-or-approved-manifest", "baseline_built_at": previous["built_at"], "warnings": []}
 
