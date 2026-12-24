@@ -1,86 +1,16 @@
-# Data Formats
+# Форматы данных
 
-Описание всех форматов данных, используемых в проекте.
+`.srs` содержит скомпилированный rule-set sing-box из JSON версии 3. `domain` совпадает с одним именем, `domain_suffix` включает его поддомены, `ip_cidr` описывает сеть.
 
----
+Текстовые экспорты используют `full:` для точного домена и `domain:` для суффикса. В `blocked-services-udp.txt` перечислены адреса. Условие UDP задано в SRS.
 
-## 1. Rule-set (SRS) — бинарный формат sing-box v3
+- `manifest.json` содержит источники, хеши и проверки.
+- `catalog.json` и `presets.user.json` описывают наборы для AWG Manager.
+- `domain-changes.json` показывает изменение покрытия.
+- `monitoring.json` содержит внешние наблюдения Globalping.
 
-Все `*.srs` файлы — это скомпилированные rule-set формата **source format v3** sing-box.
-Структура исходного JSON перед компиляцией:
-
-```json
-{
-  "version": 3,
-  "rules": [
-    { "domain": ["example.com", "test.example.com"] },
-    { "domain_suffix": ["example.org", "google.com"] },
-    { "ip_cidr": ["1.2.3.4/32", "2001:db8::1/128", "10.0.0.0/8"] }
-  ]
-}
-```
-
-- `domain` — точное совпадение домена.
-- `domain_suffix` — совпадение домена и всех поддоменов.
-- `ip_cidr` — IPv4/IPv6 префиксы (в VPN‑наборе только `/32` и `/128`; широкие CIDR только в `blocked-registry-ip-cidr.srs`).
-- `network: "udp"` — условие протокола в `blocked-services-udp.srs`; файл `blocked-services-udp.txt` перечисляет сети без учёта протокола, поэтому его нельзя подключать как правило только для UDP.
-
-**Пустой rule-set** — валиден: `"rules": []` (нет условий, не match‑all).
-
----
-
-## 2. Текстовые экспорты (`*.txt`)
-
-Человекочитаемые дампы для отладки и внешних инструментов.
-
-Формат строки:
-- `full:example.com` — точное доменное правило (`domain`).
-- `domain:example.org` — суффиксное правило (`domain_suffix`).
-- `1.2.3.4/32` — точный IPv4 (`ip_cidr`).
-- `2001:db8::1/128` — точный IPv6 (`ip_cidr`).
-- `10.0.0.0/8` — широкий CIDR (только в `blocked-registry-ip-cidr.txt`).
-
-Порядок: точные домены → суффиксы → IP (сортировка внутри групп).
-
----
-
-## 3. manifest.json
-
-Машинное описание сборки. Проверяется по `schemas/output/manifest_schema.json`.
-
-Поля `sources` (число условий, IP, отфильтрованные записи, SHA-256), `public_suffix_list`,
-`output` (`total_conditions`, `exact`, `suffix`, `srs_bytes`, `files`), профили `core` и `smart`,
-`compiler` (версия sing-box, `roundtrip`, `sing_box_check`), `validation` (база сравнения и
-предупреждения), `scope` и `configuration_sha256` описаны в справочнике полей (раздел 8).
-
-## 4. catalog.json
-
-Каталог для AWG Manager. Схема: `schemas/output/catalog_schema.json`.
-`names` — полный список наборов из `routing/datasets.py`; URL-шаблон содержит `{}`,
-который заменяется именем набора.
-
-## 5. presets.user.json
-
-Готовые пресеты AWG Manager. Схема: `schemas/output/presets_schema.json`.
-Direct-исключения никогда не включаются в VPN-пресеты: `routing-direct-exceptions`
-подключается в конфигурации отдельным правилом с `action: "route"` до правила туннеля.
-
-## 6. monitoring.json
-
-Внешняя проверка доступности через Globalping. Схема: `schemas/output/monitoring_schema.json`.
-VPN-маршрут внешними пробами не проверяется (`vpn_measurement: "not_performed"`), правила
-по наблюдениям не меняются (`automatic_route_changes: false`). Сопутствующий
-`stale-candidates.json` содержит только список кандидатов на ручной пересмотр.
-
-## 7. domain-changes.json
-
-Семантический diff покрытия между текущей и предыдущей сборкой: `baseline`, `by_kind` (добавленные/удалённые условия по типам), `effective_added`, `effective_removed` и выборки `*_sample`. Позволяет отличить минимизацию от реальной потери покрытия.
-
-## 8. Справочник полей
-
-Блок ниже генерируется из JSON-схем командой `python scripts/gen_docs.py`; CI проверяет
-актуальность через `make docs-check`. Описания полей берутся из схем, поэтому формат
-документации совпадает с форматом валидации.
+<details>
+<summary>Поля JSON</summary>
 
 <!-- BEGIN GENERATED:schemas -->
 
@@ -188,3 +118,4 @@ VPN-маршрут внешними пробами не проверяется (
 
 <!-- END GENERATED:schemas -->
 
+</details>

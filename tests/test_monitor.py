@@ -37,8 +37,8 @@ class MonitorTests(unittest.TestCase):
             }
         )
         self.assertIn("example.com", report)
-        self.assertIn("не выполняется", report)
-        self.assertIn("не меняют маршруты", report)
+        self.assertIn("Globalping проверяет доступность напрямую", report)
+        self.assertIn("Маршрут через VPN проверяйте на клиенте, изменения вносите вручную", report)
 
     def test_all_probes_are_used_and_disagreement_is_unknown(self):
         result = summarize_results("example.com", [{"statusCode": 200}, {"statusCode": 403}])

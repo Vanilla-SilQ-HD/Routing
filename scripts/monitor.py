@@ -244,30 +244,48 @@ def html_report(data: dict[str, Any]) -> str:
         for run in reversed(data["history"][-14:])
     )
     stale = data.get("stale_candidates", [])
-    stale_rows = (
-        "".join(f"<tr><td>{esc(item['domain'])}</td><td>{esc(item['consecutive_works_direct'])}</td></tr>" for item in stale)
-        or "<tr><td colspan='2'>Кандидатов на пересмотр нет</td></tr>"
-    )
+    stale_rows = "".join(f"<tr><td>{esc(item['domain'])}</td><td>{esc(item['consecutive_works_direct'])}</td></tr>" for item in stale)
     stale_section = (
         (
-            "<h2>Кандидаты на пересмотр (устаревшие записи)</h2>"
-            "<p>Домены, которые несколько запусков подряд отвечают <b>works_direct</b> из RU. "
-            "Это лишь повод для ручной проверки — маршруты автоматически не меняются.</p>"
-            f"<table><thead><tr><th>Домен</th><th>Запусков works_direct подряд</th></tr></thead><tbody>{stale_rows}</tbody></table>"
-            "<p><a href='stale-candidates.json'>Машинный stale-candidates.json</a></p>"
+            "<details><summary>Кандидаты на ручную проверку</summary>"
+            "<div class='table-wrap'><table><thead><tr><th>Домен</th><th>Ответов works_direct подряд</th></tr></thead>"
+            f"<tbody>{stale_rows}</tbody></table></div>"
+            "<p><a href='stale-candidates.json'>Кандидаты JSON</a></p></details>"
         )
         if stale
         else ""
     )
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Routing · Мониторинг</title>
-<style>body{{max-width:1200px;margin:32px auto;padding:0 20px;background:#08111f;color:#e7f0fc;font:15px/1.55 system-ui}}h1{{letter-spacing:2px}}p{{color:#93a9c4}}table{{width:100%;border-collapse:collapse;background:#101c2e;margin:20px 0}}td,th{{padding:11px;border:1px solid #293c56;text-align:left;vertical-align:top}}th{{background:#172740}}a{{color:#70b7ff}}.status{{font-weight:700}}.works_direct{{color:#45d7a5}}.blocked_or_geo{{color:#ffca75}}.down_or_error{{color:#ff8b98}}.unknown{{color:#93a9c4}}.notice{{padding:14px;border-left:3px solid #70b7ff;background:#10233a}}</style></head><body>
-<h1>ROUTING · Мониторинг</h1><p>Внешняя проверка небольшой контрольной выборки через Globalping. Результаты не меняют маршруты автоматически и не доказывают наличие блокировки у конкретного провайдера.</p>
-<div class="notice">Проверка через ваш VPN не выполняется: для неё нужна отдельная точка выхода. Статусы показывают только внешние HTTP-ответы.</div>
-<h2>Последняя выборка</h2><table><thead><tr><th>Домен</th><th>Статус</th><th>HTTP</th><th>Точки</th><th>Сеть</th><th>Примечание</th></tr></thead><tbody>{rows}</tbody></table>
+    return f"""<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Routing · Мониторинг</title>
+<style>
+body {{ max-width: 1032px; margin: 32px auto; padding: 0 24px; background: #101318; color: #ebeff5; font: 15px/1.55 system-ui, sans-serif; }}
+h1 {{ margin-bottom: 8px; }}
+p {{ color: #aab6c6; }}
+a {{ color: #8bc6ff; text-underline-offset: .2em; }}
+.table-wrap {{ overflow: auto; border: 1px solid #343e4c; border-radius: 8px; }}
+table {{ width: 100%; border-collapse: collapse; }}
+td, th {{ padding: 9px 12px; border-bottom: 1px solid #343e4c; text-align: left; vertical-align: top; }}
+th {{ background: #181d25; }}
+tbody tr:last-child td {{ border-bottom: 0; }}
+details {{ margin-top: 20px; }}
+summary {{ cursor: pointer; margin-bottom: 10px; }}
+.status {{ font-weight: 600; }}
+.works_direct {{ color: #73d7ab; }}
+.blocked_or_geo {{ color: #ffca75; }}
+.down_or_error {{ color: #ff9a9e; }}
+.unknown {{ color: #aab6c6; }}
+</style></head><body><main>
+<p><a href="index.html">Наборы</a> · <a href="monitoring.json">JSON</a></p>
+<h1>Мониторинг</h1>
+<p>Globalping проверяет доступность напрямую. Маршрут через VPN проверяйте на клиенте, изменения вносите вручную.</p>
+<div class="table-wrap"><table><thead><tr><th>Ресурс</th><th>Статус</th><th>HTTP</th><th>Точки</th><th>Сеть</th><th>Примечание</th></tr></thead><tbody>{rows}</tbody></table></div>
 {stale_section}
-<h2>История запусков</h2><table><thead><tr><th>Время UTC</th><th>Статусы</th></tr></thead><tbody>{points}</tbody></table>
-<p><a href="monitoring.json">Машинный monitoring.json</a> · <a href="index.html">Routing Dashboard</a></p>
-</body></html>"""
+<details><summary>История запусков</summary>
+<div class="table-wrap"><table><thead><tr><th>Время UTC</th><th>Статусы</th></tr></thead><tbody>{points}</tbody></table></div>
+</details>
+</main></body></html>"""
 
 
 def main() -> None:

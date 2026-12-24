@@ -453,7 +453,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(github.events[:2], ["latest", "draft"])
         self.assertEqual(github.events[-1], "publish")
         self.assertEqual(sum(e.startswith("download:") for e in github.events), len(RELEASE_FILES))
-        self.assertIn("blocked-services-ip.srs", github.body)
+        self.assertIn("/releases/download/rules-123-1/catalog.json", github.body)
+        self.assertIn("/releases/download/rules-123-1/SHA256SUMS", github.body)
         self.assertIn("Для DNS используйте только доменный набор", github.body)
 
     def test_upload_or_verification_failure_keeps_previous_release(self):
@@ -641,6 +642,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(result["status"], "candidate")
         self.assertTrue(github.prerelease)
         self.assertIn("Candidate pre-release", github.body)
+        self.assertIn("/releases/download/candidate-2026.11.20-123-1/manifest.json", github.body)
         self.assertTrue(result["release_url"])
 
     def test_candidate_baseline_requires_review_warning(self):

@@ -44,13 +44,12 @@ UNAVAILABLE_MONITORING: dict[str, object] = {
 
 UNAVAILABLE_HTML = (
     '<!doctype html><html lang="ru"><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'
     "<title>Routing · Мониторинг</title>"
-    '<body style="background:#08111f;color:#e7f0fc;font:16px system-ui;'
-    'max-width:800px;margin:60px auto;padding:0 20px">'
-    "<h1>Мониторинг временно недоступен</h1>"
-    "<p>Внешняя проверка не выполнилась в этом запуске. "
-    "Маршруты и наборы правил опубликованы штатно.</p>"
-    '<p><a style="color:#70b7ff" href="index.html">Routing Dashboard</a></p>'
+    '<body style="background:#101318;color:#ebeff5;font:15px system-ui;'
+    'max-width:1032px;margin:32px auto;padding:0 24px">'
+    '<p><a style="color:#8bc6ff" href="index.html">Наборы</a></p>'
+    "<h1>Мониторинг</h1><p>Измерения временно недоступны.</p>"
     "</body></html>"
 )
 

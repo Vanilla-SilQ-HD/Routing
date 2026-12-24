@@ -22,8 +22,7 @@ from typing import Any, cast
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from routing.datasets import DATASET_NAMES, dataset_sizes
-from routing.datasets import DATASETS as DATASET_REGISTRY
+from routing.datasets import DATASET_NAMES
 from routing.github import GitHub as GitHubClient
 from routing.github import GitHubError
 from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
@@ -408,83 +407,17 @@ class GitHub(GitHubClient):
         )
 
 
-def human_size(value: int) -> str:
-    if value < 1024:
-        return f"{value} Б"
-    if value < 1024 * 1024:
-        return f"{value / 1024:.1f} КБ"
-    return f"{value / 1024 / 1024:.2f} МБ"
-
-
-def make_release_body(manifest: dict[str, Any], metadata: dict[str, Any], repository: str) -> str:
-    owner, project = repository.split("/", 1)
-    output = manifest["output"]
-    core = manifest["core"]["output"]
-    smart = manifest["smart"]["output"]
-    service = manifest["service_networks"]["output"]
-    registry = manifest["registry_ip"]["output"]
-    registry_cidr = manifest["registry_cidr"]["output"]
-    direct = manifest["direct_exceptions"]["output"]
+def make_release_body(manifest: dict[str, Any], metadata: dict[str, Any], repository: str, tag: str) -> str:
     changes = manifest["domain_diff"]
-    sizes = dataset_sizes(manifest)
-    rows = []
-    base = f"https://github.com/{repository}/releases/latest/download/"
-    for dataset in DATASET_REGISTRY:
-        digest = metadata["dataset_srs_sha256"][dataset.name]
-        rows.append(f"| [{dataset.title}]({base}{dataset.name}.srs) | {dataset.description} | {human_size(sizes[dataset.name])} | `{digest[:12]}…` |")
-    pages = f"https://{owner.lower()}.github.io/{project}/"
-    return f"""Выборочная маршрутизация: недоступные ресурсы через VPN, остальное напрямую.
-
-## Результат сборки
-
-| Показатель | Значение |
-| --- | ---: |
-| Доменных условий · Full | **{output["total_conditions"]:,}** |
-| Доменных условий · Compact | **{core["total_conditions"]:,}** |
-| Доменных условий · Smart | **{smart["total_conditions"]:,}** |
-| Точные имена / suffix | {output["exact"]:,} / {output["suffix"]:,} |
-| Сети Telegram | **{service["total_prefixes"]}** |
-| Registry IP | **{registry["total_prefixes"]}** |
-| Широкие CIDR (необязательно) | **{registry_cidr["total_prefixes"]}** |
-| Direct-исключения | **{direct["total_conditions"]}** |
-| Источники | **{len(manifest["sources"])}** |
-| sing-box | `{manifest["compiler"]["version"]}` |
-
-## Скачать
-
-| Набор | Назначение | Размер | SHA-256 |
-| --- | --- | ---: | --- |
-{chr(10).join(rows)}
-
-Постоянные URL ведут на этот и последующие релизы. Для DNS используйте только доменный набор.
-
-## Изменения покрытия
-
-| Добавлено | Удалено | Новое покрытие | Потерянное покрытие |
-| ---: | ---: | ---: | ---: |
-| {changes["added"]:,} | {changes["removed"]:,} | **{changes["effective_added"]:,}** | **{changes["effective_removed"]:,}** |
-
-Полный semantic diff: [domain-changes.json]({base}domain-changes.json). Источники и происхождение записей: [manifest.json]({base}manifest.json).
-
-Тип baseline: `{manifest.get("domain_changes", {}).get("baseline", "unknown")}`.
-
-## Проверки
-
-- unit-тесты и обязательные ожидания VPN/Direct;
-- compile/decompile всех SRS и `sing-box check`;
-- semantic diff без скрытой потери покрытия;
-- SHA-256 и повторное скачивание каждого вложения;
-- только точные `/32` и `/128` в registry-IP.
-
-## Подключение и отчёты
-
-- [Инструкция для AWG Manager](https://github.com/{repository}#подключение-к-awg-manager)
-- [Интерактивный Routing Dashboard]({pages})
-- [AWG Manager Catalog]({base}catalog.json)
-- [Evidence ZIP: исходники, probes и отчёт]({base}routing-evidence.zip)
-- [SHA256SUMS]({base}SHA256SUMS)
-- [Проверенный workflow]({metadata["run_url"]})
-"""
+    repo_url = f"https://github.com/{repository}"
+    assets_url = f"{repo_url}/releases/download/{tag}/"
+    return (
+        "Наборы правил для sing-box и AWG Manager. Для DNS используйте только доменный набор.\n\n"
+        f"Изменение покрытия доменов **+{changes['effective_added']:,} / −{changes['effective_removed']:,}**.\n\n"
+        f"[Подключение]({repo_url}/blob/main/docs/USER_GUIDE.md) · [Каталог]({assets_url}catalog.json)\n\n"
+        f"[Изменения]({assets_url}domain-changes.json) · [Манифест]({assets_url}manifest.json) · "
+        f"[SHA-256]({assets_url}SHA256SUMS) · [Сборка]({metadata['run_url']})\n"
+    )
 
 
 def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], github: Any, tag: str) -> dict[str, Any]:
@@ -510,13 +443,9 @@ def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], gi
                         raise PublishError(f"Unchanged release failed binary integrity verification: {name}")
                 return {"status": "unchanged", "release_url": latest["html_url"], "tag": latest["tag_name"]}
     is_candidate = manifest["validation"]["baseline"] == "large-change-candidate"
-    body = make_release_body(manifest, metadata, github.repository)
+    body = make_release_body(manifest, metadata, github.repository, tag)
     if is_candidate:
-        body = (
-            "> **Candidate pre-release** — покрытие выросло сверх порога. Набор опубликован для проверки "
-            "и **не** помечен как Latest. Постоянные URL `releases/latest/download/...` продолжают вести на "
-            "предыдущий стабильный набор. Подтвердите через workflow `promote_candidate`.\n\n"
-        ) + body
+        body = "> **Candidate pre-release.** Проверьте изменение покрытия и запустите `promote_candidate`.\n\n" + body
     release = github.create_draft(
         tag,
         manifest["environment"]["github_commit"],

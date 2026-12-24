@@ -315,7 +315,8 @@ jobs:
             cp "../incoming/dist/${name}.json" .
             cp "../incoming/dist/${name}.srs" .
           done
-          printf '# Routing data branch\n\nMachine-generated mirror of the latest published rule sets.\nDo not edit by hand; the build workflow overwrites this branch content.\n\njsDelivr mirror example:\nhttps://cdn.jsdelivr.net/gh/%s@data/blocked-domains.srs\n' "${GITHUB_REPOSITORY}" > README.md
+          printf '# Routing data\n\n[Последний релиз](https://github.com/%s/releases/latest) · [Зеркало SRS](https://cdn.jsdelivr.net/gh/%s@data/blocked-domains.srs)\n' \
+            "${GITHUB_REPOSITORY}" "${GITHUB_REPOSITORY}" > README.md
           git add -A
           if git diff --cached --quiet; then
             echo "No changes to publish."
