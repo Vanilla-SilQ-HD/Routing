@@ -1,75 +1,33 @@
-# IP-наборы: источники и охват
+# IP-наборы
 
-[← README](../README.md)
-
-Проект разделяет три вида IP-правил:
-
-- `blocked-services-ip.srs` — консервативно проверенные сети конкретных приложений, сейчас Telegram;
-- `blocked-services-udp.srs` — сети сервисов, которые работают только по UDP (сейчас голос Discord), и только с условием `network: udp`;
-- `blocked-registry-ip.srs` — публичные адреса и сети из подключённых блок-листов, включая сети Telegram.
-
-Все наборы используются только в маршрутизации, не в DNS. Обычные сети и точные IP располагаются ниже Direct-исключений: настроенный прямой ресурс остаётся прямым. Исключение — `blocked-services-udp.srs`: в sing-box правило, которое ссылается на несколько наборов, совпадает по любому из них, поэтому UDP-набор ставится отдельным правилом выше Direct-исключений. Если прямому ресурсу нужен UDP на той же сети, добавьте его узкий CIDR в отдельное правило Direct выше UDP-набора.
-
-## Почему нельзя просто получить IP всех доменов
-
-Домен и IP не имеют однозначного соответствия. На одном адресе CDN могут работать заблокированный сайт и множество доступных сервисов. DNS-ответы меняются по времени и региону, а доменный суффикс охватывает поддомены, которые нельзя перечислить одним DNS-запросом. Приложение также может получать адрес сервера внутри собственного протокола, без DNS.
-
-Массовое разрешение доменного списка в IP изменило бы правило: вместо конкретного сайта в VPN попадали бы все соединения к его общему адресу. Поэтому домены остаются доменами, а IP добавляются только из отдельно разобранных источников.
-
-## Точные адреса и широкие CIDR
-
-`blocked-registry-ip.srs` включает точные адреса `/32` и `/128`, найденные как в доменных списках, а также сети из отдельных источников [ipresolve.lst](https://antifilter.download/list/ipresolve.lst), [subnet.lst](https://antifilter.download/list/subnet.lst), [community.lst](https://community.antifilter.download/list/community.lst) и [ipsum.lst](https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/ipsum.lst).
-
-Дополнительно `blocked-registry-ip.srs` включает сети Telegram из [Loyalsoldier geoip](https://github.com/Loyalsoldier/geoip) (`telegram.txt`): эти подсети принадлежат одному заблокированному сервису, поэтому общие облачные и CDN-категории не используются. Сети Telegram также лежат отдельно в `blocked-services-ip.srs`, дубликаты между наборами не страшны — их объединяет любой клиент.
-
-Сборка сохраняет исходные префиксы до нормализации и **не объединяет соседние точные адреса в подсети**. Поэтому смысл exact-правила не меняется. Приватные, специальные и malformed-записи не включаются, дубли удаляются, изменение покрытия сравнивается с предыдущим релизом.
-
-`blocked-registry-ip-cidr.srs` — отдельное необязательное дополнение с исходными широкими сетями. Оно не расширяет адресное пространство, но само по себе может захватывать посторонние ресурсы. Подключать его следует только после проверки покрытия, а не как обязательную часть основного VPN-правила.
-
-Наличие адреса в блок-листе не доказывает выделенность: IP может быть общим у нескольких ресурсов. Если набор захватывает нужный прямой ресурс, его можно отключить или переопределить Direct-правилом. Для `1.1.1.1/32`, который встречается в источниках и часто используется как Direct DNS, уже предусмотрено Direct-исключение.
-
-## Telegram
-
-Обязательные источники:
-
-- [Официальный CIDR-список Telegram](https://core.telegram.org/resources/cidr.txt): IPv4 и IPv6.
-- [RIPE RIS / RIPEstat](https://stat.ripe.net/docs/data-api/api-endpoints/ris-prefixes): сети с `AS44907`, `AS59930`, `AS62014`, `AS62041`, `AS211157` как источниками BGP-маршрута. Транзитные сети не включаются. Идентичность оператора проверяется отдельным ответом [AS Overview](https://stat.ripe.net/docs/data-api/api-endpoints/as-overview).
-
-На **6 ноября 2026 года** объединение этих AS добавляет к официальному списку `95.161.64.0/20`. [RIPE RIS](https://stat.ripe.net/data/ris-prefixes/data.json?resource=AS62041&list_prefixes=true&types=o) видит его анонс от `AS62041`; [маршрутный объект RIPE](https://rest.db.ripe.net/search.json?query-string=95.161.64.0%2F20&type-filter=route) указывает `TM Subnets` и `AS62041`. [RDAP](https://rdap.db.ripe.net/ip/95.161.64.0) содержит имя сети `TM-SUBNETS` и контакт Telegram Messenger Inc, а регистрантом указывает Global Network Management Inc. Это подтверждение использования диапазона Telegram, а не утверждение о владении адресами.
-
-Сборка проверяет имя оператора и номер AS, свежесть снимка, структуру ответа и границы сетей. Снимки и хеши сохраняются. Это помогает учитывать новые анонсы выбранных AS без ручного добавления адресов; смена оператора или неожиданное расширение требует проверки.
-
-Если один из сервисных источников временно недоступен, сборка может использовать только **полный ранее проверенный набор** из manifest не старше 24 часов. Исходное время и ошибки скачивания публикуются. Частичный набор, устаревший fallback или fallback после изменения состава/URL источников запрещены.
-
-## Что ещё проверено
-
-Исследование источников обновлено 10 ноября 2026 года. Назначение источника важнее размера списка и числа его подписчиков.
-
-| Источник | Почему целиком не включён |
+| Файл | Покрытие |
 | --- | --- |
-| [itdog Subnets](https://github.com/itdoginfo/allow-domains/blob/main/get-subnets.py) | Discord дополняется всем `104.16.0.0/12`; Meta берётся по целым AS. Telegram включает дополнительные широкие диапазоны, требующие отдельной проверки. |
-| [OpenCCK: Discord CIDR](https://iplist.opencck.org/?format=text&data=cidr4&site=discord.gg&site=discord.media) | В ответе есть общие диапазоны Cloudflare и Google Cloud, включая `35.192.0.0/12` и `35.208.0.0/12`. Принадлежность одного адреса Discord не делает весь облачный диапазон сетью Discord. |
+| `blocked-services-ip.srs` | Проверенные сети Telegram |
+| `blocked-services-udp.srs` | Сети сервисов для UDP, сейчас голос Discord |
+| `blocked-registry-ip.srs` | Точные публичные `/32` и `/128`, а также отдельные сети Telegram |
+| `blocked-registry-ip-cidr.srs` | Исходные широкие CIDR для отдельного подключения |
 
-| [hoaxisr/vernette WhatsApp](https://github.com/hoaxisr/rulesets/blob/master/json/whatsapp.json) | Используются широкие сети Meta и условие порта 3478. Это не выделенный только для WhatsApp набор адресов; импорт отправил бы посторонние сервисы Meta в VPN. |
-| [hoaxisr/vernette Roblox](https://github.com/hoaxisr/rulesets/blob/master/json/roblox.json) | Содержит крупные AWS, Google Cloud, Cloudflare, Fastly и другие общие диапазоны, включая очень широкие сети. Безопасный статический набор нельзя получить простым объединением CIDR. |
-| [blackmatrix7: WhatsApp](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Clash/Whatsapp/Whatsapp.list) | Содержит общие облачные сети, например `34.224.0.0/12` и `18.194.0.0/15`. Автоматический импорт увёл бы посторонний трафик в VPN. |
-| [Loyalsoldier GeoIP](https://github.com/Loyalsoldier/geoip/blob/master/config.json), [MetaCubeX GeoIP](https://github.com/MetaCubeX/meta-rules-dat/tree/sing/geo/geoip) | Из Loyalsoldier подключена только Telegram (`telegram.txt`). Категории Google, Cloudflare и Facebook целиком не включаются: они содержат облачные и операторские сети общего назначения. |
-| [RunetFreedom GeoIP](https://github.com/runetfreedom/russia-blocked-geoip/blob/main/config.json) | Объединяет в том числе адреса, полученные из DNS заблокированных доменов, и общие подсети. Это шире точной доменной схемы Routing. |
-| [Discord voice lists](https://github.com/GhostRooter0953/discord-voice-ips) | Исходный проект архивирован; метод перебирает и разрешает имена голосовых серверов. Официальный протокол выдаёт динамический UDP-адрес, поэтому снимок не гарантирует полного охвата. |
-| [Signal](https://support.signal.org/hc/en-us/articles/360007320291-Firewall-and-Internet-settings), [Viber](https://help.viber.com/hc/ru/articles/8805123374365-%D0%9E%D1%82%D0%BA%D1%80%D0%BE%D0%B9%D1%82%D0%B5-%D0%BF%D0%BE%D1%80%D1%82%D1%8B-%D0%B4%D0%BB%D1%8F-Viber-%D0%BD%D0%B0-%D0%BA%D0%BE%D0%BC%D0%BF%D1%8C%D1%8E%D1%82%D0%B5%D1%80%D0%B5) | Рекомендации описывают домены, порты и меняющиеся серверы, но не полный стабильный список выделенных адресов назначения. |
+Используйте IP-наборы в маршрутизации. Для обычных IP-наборов ставьте Direct-исключения выше. UDP-набор подключайте отдельным правилом с `network: udp` выше Direct-исключений. Узкое исключение для UDP ставьте выше этого правила.
 
-### Голос Discord
+Общие адреса CDN могут обслуживать разные сайты. Для YouTube используйте доменные правила Full или Smart. Адреса собеседников в P2P-звонках могут выходить за пределы сервисных сетей.
 
-Список [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets/blob/master/json/discord-voice-chats.json) ограничен UDP-портами 50000–50099 и включает общие сети Cloudflare и Google Cloud. Поэтому он подключается не в общий набор, а в отдельный `blocked-services-udp.srs` с условием `network: udp`: TCP к тем же адресам по-прежнему идёт по доменным правилам и Direct-исключениям. Порты набор не проверяет, поэтому в VPN попадут все UDP-соединения к этим сетям, а не только голос.
+Сборка сверяет сети Telegram по официальному списку и BGP-анонсам выделенных AS, а Discord voice собирает из отдельного источника. Для проверки конкретного выпуска используйте его `manifest.json`. [Конфигурация сервисов](../config/service-networks.json) · [IP-источники](../config/registry-ip-sources.json) · [Последний релиз](https://github.com/Vanilla-SilQ-HD/Routing/releases/latest)
 
-У Discord [голосовой протокол](https://docs.discord.com/developers/topics/voice-connections) передаёт адрес сервера внутри соединения, а значительная часть голосовой инфраструктуры [работает на Cloudflare](https://discord.com/blog/how-we-moved-discord-voice-to-the-edge). Списки исходящих IP вебхуков или поисковых роботов не являются списками адресов, к которым подключается пользовательское приложение.
+## Источники и лицензии
 
-## YouTube
+Доменные источники и их URL указаны в [конфигурации](../config/sources.json).
 
-Видео YouTube идёт не с `youtube.com`, а с `googlevideo.com` и общих сетей Google: ближайших видеосерверов, `1e100.net` и облачных диапазонов. Этих сетей нет в IP-наборах, потому что они общие для множества доступных сервисов Google; добавление даже одной из них увело бы в VPN посторонний трафик. Поэтому маршрут зависит от доменных правил `youtube.com`, `googlevideo.com` и `ytimg.com` из Full/Smart: они охватывают имена серверов, но не решают, куда уйдёт соединение, если клиент открыл его по IP. Проверка маршрута — пробы `www.youtube.com` и `rr1---sn.example.googlevideo.com` в `config/probes.json`.
+Исходные источники сохраняют собственные лицензии. Там, где источник требует указания авторства или распространения на тех же условиях, это требование имеет приоритет для соответствующих записей.
 
-## Пределы покрытия
-
-Даже сервисные сети не покрывают произвольные адреса собеседников в [P2P-звонках Telegram](https://core.telegram.org/api/calls), сторонние прокси и новые серверы вне выбранных источников. Динамические голосовые адреса нельзя одновременно полностью и точно покрыть статическим списком. Списки не проверяют доступность каждого ресурса у конкретного провайдера.
-
-Новые источники можно добавлять после проверки назначения, общих сетей, условий портов/протоколов и поведения обновлений. Широкое правило для всего облака такой проверкой не заменяется.
+| Источник | Лицензия / условия |
+| --- | --- |
+| Antifilter (full, community, ipresolve, subnet) | Публичные блок-листы RunetFreedom; свободное использование с указанием источника |
+| Loyalsoldier geoip | [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) — MIT |
+| hoaxisr Discord voice | [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets) — условия репозитория |
+| Re-filter / ipsum | [Re-filter-lists](https://github.com/1andrevich/Re-filter-lists) — условия репозитория |
+| itdog allow-domains | [allow-domains](https://github.com/itdoginfo/allow-domains) — условия репозитория |
+| hoaxisr / vernette rulesets (RKN, unavailable, сервисы) | [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets) — условия репозитория |
+| amatol/awgmanager-lists | [awgmanager-lists](https://github.com/amatol/awgmanager-lists) — агрегат открытых списков |
+| RockBlack-VPN | [ip-address](https://github.com/RockBlack-VPN/ip-address) — условия репозитория |
+| Tranco top-1M (популярность для Smart) | [Tranco](https://tranco-list.eu/) — исследовательский рейтинг, свободное использование с указанием источника |
+| Public Suffix List | [MPL 2.0](https://publicsuffix.org/list/) |

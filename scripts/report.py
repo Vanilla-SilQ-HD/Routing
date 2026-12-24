@@ -110,69 +110,198 @@ def make_report(manifest: dict[str, Any], exclusions: list[dict[str, Any]], prob
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Routing Dashboard</title>
 <style>
-:root{--bg:#08111f;--panel:#101c2e;--panel2:#15243a;--line:#293c56;--text:#e7f0fc;--muted:#93a9c4;--vpn:#45d7a5;--direct:#70b7ff;--danger:#ff8b98;--shadow:0 12px 36px #02071055}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 90% 0,#12305255,transparent 35%),var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--direct);text-decoration:none}a:hover{text-decoration:underline}button,input,select{font:inherit}button{cursor:pointer}.wrap{max-width:1440px;margin:auto;padding:28px}.top{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.brand{display:flex;gap:16px;align-items:center}.mark{display:grid;place-items:center;width:50px;height:50px;border-radius:14px;background:linear-gradient(135deg,var(--direct),var(--vpn));color:#07111f;font-weight:800;font-size:20px}.brand h1{margin:0;font-size:28px;letter-spacing:2px}.brand p{margin:3px 0 0;color:var(--muted)}.meta{text-align:right;color:var(--muted);font-size:13px}.meta a{margin-left:14px}.grid{display:grid;gap:14px}.cards{grid-template-columns:repeat(6,minmax(0,1fr));margin:24px 0}.card,.panel{background:linear-gradient(145deg,#122037,var(--panel));border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}.card{padding:16px}.card .value{font-size:25px;font-weight:700;letter-spacing:-.5px}.card .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.8px}.card .hint{color:var(--muted);font-size:12px;margin-top:4px}.vpn{color:var(--vpn)}.direct{color:var(--direct)}.danger{color:var(--danger)}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 14px}.tabs button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:9px;padding:9px 14px}.tabs button.active{background:#204a70;color:#fff;border-color:#4b83b5}.panel{display:none;padding:20px}.panel.active{display:block}.panel h2{margin:0 0 5px;font-size:20px}.panel .description{color:var(--muted);margin:0 0 16px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.toolbar input,.toolbar select{background:#0b1728;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:9px 11px;min-width:180px}.toolbar input{flex:1;max-width:480px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#172740;color:#b7c9de;font-size:12px;text-transform:uppercase;letter-spacing:.5px}tr:last-child td{border-bottom:0}tbody tr:hover{background:#17253a}td.domain,td.sha{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;white-space:normal;max-width:460px}.sha{font-size:11px;color:var(--muted)}.badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600}.badge.vpn{background:#123b32}.badge.direct{background:#153656}.badge.neutral{background:#26364b;color:#c0cfdf}.badge.danger{background:#4b2530}.columns{display:grid;grid-template-columns:1fr 1fr;gap:14px}.downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.download{padding:16px;border:1px solid var(--line);border-radius:12px;background:#0d192a}.download h3{margin:0 0 5px}.download p{color:var(--muted);margin:0 0 12px}.download .links{display:flex;gap:14px;flex-wrap:wrap}.download .hash{margin-top:10px;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}.notice{border-left:3px solid var(--direct);padding:12px 14px;background:#10233a;border-radius:6px;color:#bfd1e7;margin:14px 0}.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.check{padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1a2a}.check:before{content:"✓";color:var(--vpn);font-weight:700;margin-right:9px}.empty{padding:28px;text-align:center;color:var(--muted)}.count{color:var(--muted);font-size:13px;margin:8px 0}.small{font-size:12px;color:var(--muted)}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#c1d7ef}.footer{margin:24px 0 4px;text-align:center;color:var(--muted);font-size:12px}@media(max-width:1100px){.cards{grid-template-columns:repeat(3,1fr)}}@media(max-width:700px){.wrap{padding:16px}.top{display:block}.meta{text-align:left;margin-top:12px}.meta a{margin:0 12px 0 0}.cards{grid-template-columns:repeat(2,1fr)}.columns,.downloads,.checks{grid-template-columns:1fr}.panel{padding:14px}.card .value{font-size:21px}}
+:root {
+  color-scheme: dark;
+  --background: #101318;
+  --surface: #181d25;
+  --border: #343e4c;
+  --text: #ebeff5;
+  --muted: #aab6c6;
+  --link: #8bc6ff;
+  --vpn: #73d7ab;
+  --error: #ff9a9e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--text); font: 15px/1.55 system-ui, sans-serif; }
+main { max-width: 1080px; margin: auto; padding: 32px 24px; }
+h1 { margin: 0; font-size: 32px; font-weight: 650; }
+h2 { font-size: 20px; }
+h2, h3 { margin: 0 0 12px; }
+p { margin: 0 0 14px; }
+a { color: var(--link); text-underline-offset: .2em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+button, input, select {
+  min-height: 38px; padding: 7px 10px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: var(--text); font: inherit;
+}
+button, summary { cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+.top, .links, .tabs, .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.top { justify-content: space-between; gap: 24px; }
+.tabs { margin: 24px 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); gap: 6px; }
+.tabs button { background: transparent; border-color: transparent; }
+.tabs button[aria-pressed="true"] { border-color: var(--border); background: var(--surface); }
+.panel { display: none; }
+.panel.active { display: block; }
+.toolbar { margin: 12px 0; }
+.toolbar input { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+.table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); font-weight: 600; }
+tbody tr:last-child td { border-bottom: 0; }
+td.domain, .prefixes code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.dataset-name { font-weight: 600; }
+.size, .files { white-space: nowrap; }
+.files a + a { margin-left: 10px; }
+.small, .count, .empty { color: var(--muted); font-size: 14px; }
+.count { margin: 8px 0; }
+.vpn { color: var(--vpn); }
+.direct { color: var(--link); }
+.danger { color: var(--error); }
+.badge { font-weight: 600; }
+.columns, .prefixes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.prefixes { gap: 4px 12px; }
+.prefixes code { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.section, details { margin-top: 20px; }
+details > summary { margin-bottom: 10px; }
+.notice { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.notice:empty { display: none; }
+.stats { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 0 0 18px; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; font-size: 19px; font-weight: 600; }
+.scope-row { display: flex; gap: 10px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  main { padding: 20px 14px; }
+  .top { align-items: flex-start; }
+  .columns { grid-template-columns: 1fr; }
+  th, td { padding: 8px; }
+}
 </style>
 </head>
 <body>
-<div class="wrap">
+<main>
 <header class="top">
-  <div class="brand"><div class="mark">R</div><div><h1>ROUTING</h1><p>Интерактивный отчёт выборочной маршрутизации</p></div></div>
-  <div class="meta"><div id="built"></div><div id="commit"></div><div style="margin-top:7px"><a id="release" target="_blank" rel="noopener">Релиз</a><a id="actions" target="_blank" rel="noopener">Actions</a><a id="repository" target="_blank" rel="noopener">Репозиторий</a><a href="monitoring.html">Мониторинг</a></div></div>
+  <div>
+    <h1>Routing</h1>
+    <div id="built" class="small"></div>
+  </div>
+  <nav class="links" aria-label="Ссылки проекта">
+    <a id="guide">Подключение</a>
+    <a id="release">Релиз</a>
+    <a href="monitoring.html">Мониторинг</a>
+    <a id="repository">Код</a>
+  </nav>
 </header>
-<section id="cards" class="grid cards"></section>
 <nav class="tabs" aria-label="Разделы отчёта">
-  <button data-tab="overview" class="active">Обзор</button>
-  <button data-tab="probes">VPN / Direct</button>
-  <button data-tab="sources">Источники</button>
-  <button data-tab="changes">Изменения</button>
-  <button data-tab="lookup">Поиск домена</button>
-  <button data-tab="networks">IP и сети</button>
-  <button data-tab="validation">Проверки</button>
+  <button type="button" data-tab="overview" aria-pressed="true">Наборы</button>
+  <button type="button" data-tab="lookup" aria-pressed="false">Поиск домена</button>
+  <button type="button" data-tab="probes" aria-pressed="false">VPN / Direct</button>
+  <button type="button" data-tab="sources" aria-pressed="false">Источники</button>
+  <button type="button" data-tab="changes" aria-pressed="false">Изменения</button>
+  <button type="button" data-tab="networks" aria-pressed="false">Сети и IP</button>
+  <button type="button" data-tab="validation" aria-pressed="false">Сборка</button>
 </nav>
-<section id="overview" class="panel active">
-  <h2>Скачать наборы</h2><p class="description">Постоянные URL ведут на последний опубликованный релиз. Для DNS используйте только доменный набор.</p>
-  <div id="downloads" class="downloads"></div>
-  <div class="notice">Порядок в AWG Manager: <code>routing-direct-exceptions</code> → Direct, затем <code>routing</code>, <code>routing-services</code>, <code>routing-registry-ip</code> → VPN. Final outbound: <b>direct</b>.</div>
+<section id="overview" class="panel active" aria-label="Наборы правил">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Набор</th><th>Размер</th><th>Файлы</th></tr></thead>
+      <tbody id="downloads"></tbody>
+    </table>
+  </div>
 </section>
-<section id="probes" class="panel">
-  <h2>Контрольные маршруты</h2><p class="description">Обязательные ожидания останавливают сборку при несовпадении. Поиск работает по домену, правилу и источнику.</p>
-  <div class="toolbar"><input id="probe-search" type="search" placeholder="Домен, правило или источник…"><select id="probe-filter"><option value="">VPN и Direct</option><option value="VPN">Только VPN</option><option value="Direct">Только Direct</option></select></div>
-  <div id="probe-count" class="count"></div><div class="table-wrap"><table><thead><tr><th>Домен</th><th>База</th><th>Итог</th><th>Ожидание</th><th>Совпавшее правило</th><th>Источники</th></tr></thead><tbody id="probe-rows"></tbody></table></div>
+<section id="lookup" class="panel" aria-label="Поиск домена">
+  <p class="small">Поиск по доменному набору Full.</p>
+  <div class="toolbar">
+    <input id="lookup-input" type="search" aria-label="Домен" placeholder="example.com" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <button type="button" id="lookup-run">Проверить</button>
+  </div>
+  <div id="lookup-result" class="notice" role="status"></div>
 </section>
-<section id="sources" class="panel">
-  <h2>Источники доменов</h2><p class="description">Пересечения помогают дополнять базу, но не считаются независимыми подтверждениями.</p>
-  <div class="table-wrap"><table><thead><tr><th>Источник</th><th>Доменных условий</th><th>Точных IP</th><th>Неверных</th><th>Отфильтровано</th><th>SHA-256</th></tr></thead><tbody id="source-rows"></tbody></table></div>
-  <h2 style="margin-top:24px">Исключённые широкие условия</h2><p class="description">PSL и общая инфраструктура не попадают в общий VPN-набор.</p><div id="exclusion-count" class="count"></div>
-  <div class="toolbar"><input id="exclusion-search" type="search" placeholder="Домен или причина…"></div><div class="table-wrap"><table><thead><tr><th>Условие</th><th>Тип</th><th>Причина</th><th>Источники</th></tr></thead><tbody id="exclusion-rows"></tbody></table></div>
+<section id="probes" class="panel" aria-label="Контрольные маршруты">
+  <div class="toolbar">
+    <input id="probe-search" type="search" aria-label="Фильтр контрольных маршрутов" placeholder="Домен, правило или источник">
+    <select id="probe-filter" aria-label="Маршрут">
+      <option value="">VPN и Direct</option><option value="VPN">Только VPN</option><option value="Direct">Только Direct</option>
+    </select>
+  </div>
+  <div id="probe-count" class="count"></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Ресурс</th><th>База</th><th>Итог</th><th>Ожидание</th><th>Правило</th><th>Источники</th></tr></thead>
+    <tbody id="probe-rows"></tbody>
+  </table></div>
 </section>
-<section id="changes" class="panel">
-  <h2>Семантический diff</h2><p class="description">Effective — изменение фактического покрытия после поглощения дочерних правил новыми suffix-правилами.</p>
-  <div id="change-cards" class="grid cards"></div>
-  <div class="columns"><div><h3>Добавленные условия</h3><div class="toolbar"><input id="added-search" type="search" placeholder="Фильтр добавленных…"></div><div class="table-wrap"><table><tbody id="added-rows"></tbody></table></div></div><div><h3>Удалённые условия</h3><div class="toolbar"><input id="removed-search" type="search" placeholder="Фильтр удалённых…"></div><div class="table-wrap"><table><tbody id="removed-rows"></tbody></table></div></div></div>
-  <h3 style="margin-top:22px">Фактически потерянное покрытие</h3><div class="table-wrap"><table><tbody id="lost-rows"></tbody></table></div>
+<section id="sources" class="panel" aria-label="Источники">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Источник</th><th>Домены</th><th>IP</th><th>Ошибки</th><th>Отфильтровано</th></tr></thead>
+    <tbody id="source-rows"></tbody>
+  </table></div>
+  <details>
+    <summary>Исключённые широкие условия</summary>
+    <div class="toolbar"><input id="exclusion-search" type="search" aria-label="Фильтр исключений" placeholder="Домен или причина"></div>
+    <div id="exclusion-count" class="count"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Условие</th><th>Тип</th><th>Причина</th><th>Источники</th></tr></thead>
+      <tbody id="exclusion-rows"></tbody>
+    </table></div>
+  </details>
 </section>
-<section id="lookup" class="panel">
-  <h2>Почему домен идёт через VPN или напрямую</h2><p class="description">Поиск по последнему манифесту: решение, сработавшее правило и источники. Точные совпадения проверяются по полному списку, suffix-правила — по первому символу домена.</p>
-  <div class="toolbar"><input id="lookup-input" type="search" placeholder="Например, youtube.com или rutracker.org" autocapitalize="off" autocomplete="off" spellcheck="false"><button type="button" id="lookup-run">Проверить</button></div>
-  <div id="lookup-result" class="notice">Введите домен. Все участники домена проверяются сверху вниз, как в sing-box.</div>
+<section id="changes" class="panel" aria-label="Изменения">
+  <dl id="change-stats" class="stats"></dl>
+  <div class="columns">
+    <div>
+      <h3>Добавленные условия</h3>
+      <div class="toolbar"><input id="added-search" type="search" aria-label="Фильтр добавленных условий" placeholder="Поиск"></div>
+      <div class="table-wrap"><table><tbody id="added-rows"></tbody></table></div>
+    </div>
+    <div>
+      <h3>Удалённые условия</h3>
+      <div class="toolbar"><input id="removed-search" type="search" aria-label="Фильтр удалённых условий" placeholder="Поиск"></div>
+      <div class="table-wrap"><table><tbody id="removed-rows"></tbody></table></div>
+    </div>
+  </div>
+  <h3 class="section">Потерянное покрытие</h3>
+  <div class="table-wrap"><table><tbody id="lost-rows"></tbody></table></div>
 </section>
-<section id="networks" class="panel">
-  <h2>Сервисные сети</h2><p id="service-baseline" class="description"></p><div class="table-wrap"><table><thead><tr><th>Сервис</th><th>IPv4</th><th>IPv6</th><th>Источник</th></tr></thead><tbody id="service-rows"></tbody></table></div>
-  <h2 style="margin-top:24px">Точные registry-IP</h2><p class="description">Отдельный набор: общий адрес из блок-листа не считается доказательно выделенной сетью сервиса. На странице показывается не более 250 записей.</p>
-  <div class="toolbar"><input id="registry-search" type="search" placeholder="Найти IP…"><button type="button" id="registry-prev">Назад</button><button type="button" id="registry-next">Вперёд</button></div><div id="registry-count" class="count"></div><div id="registry-list" class="columns"></div>
-  <h2 style="margin-top:24px">Необязательные широкие CIDR</h2><p class="description">Подключайте только после проверки, чтобы не отправить посторонний трафик через VPN.</p>
-  <div class="toolbar"><input id="registry-cidr-search" type="search" placeholder="Найти CIDR…"><button type="button" id="registry-cidr-prev">Назад</button><button type="button" id="registry-cidr-next">Вперёд</button></div><div id="registry-cidr-count" class="count"></div><div id="registry-cidr-list" class="columns"></div>
-  <h2 style="margin-top:24px">Direct-исключения</h2><div id="direct-rules" class="notice"></div>
+<section id="networks" class="panel" aria-label="Сети и IP">
+  <h2>Сети приложений</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Сервис</th><th>IPv4</th><th>IPv6</th><th>Источник</th></tr></thead>
+    <tbody id="service-rows"></tbody>
+  </table></div>
+  <details>
+    <summary>Точные IP</summary>
+    <div class="toolbar">
+      <input id="registry-search" type="search" aria-label="Фильтр IP" placeholder="Найти IP">
+      <button type="button" id="registry-prev">Назад</button><button type="button" id="registry-next">Дальше</button>
+    </div>
+    <div id="registry-count" class="count"></div>
+    <div id="registry-list" class="prefixes"></div>
+  </details>
+  <details>
+    <summary>Широкие CIDR</summary>
+    <p class="small">Подключайте этот набор после проверки покрытия.</p>
+    <div class="toolbar">
+      <input id="registry-cidr-search" type="search" aria-label="Фильтр CIDR" placeholder="Найти CIDR">
+      <button type="button" id="registry-cidr-prev">Назад</button><button type="button" id="registry-cidr-next">Дальше</button>
+    </div>
+    <div id="registry-cidr-count" class="count"></div>
+    <div id="registry-cidr-list" class="prefixes"></div>
+  </details>
+  <details><summary>Direct-исключения</summary><div id="direct-rules"></div></details>
 </section>
-<section id="validation" class="panel">
-  <h2>Результаты проверок</h2><p class="description">Все SRS проходят одинаковый путь валидации перед публикацией.</p>
-  <div class="checks"><div class="check">Unit-тесты и обязательные probes</div><div class="check">Compile / decompile всех SRS</div><div class="check">sing-box check</div><div class="check">SHA-256 и повторное скачивание</div><div class="check">Semantic diff без скрытой потери покрытия</div><div class="check">Только /32 и /128 в registry-IP</div></div>
-  <div id="baselines" style="margin-top:18px" class="table-wrap"></div>
-  <h3 style="margin-top:22px">Область сборки</h3><div id="scope"></div>
+<section id="validation" class="panel" aria-label="Сборка">
+  <div class="links section">
+    <a id="actions">GitHub Actions</a>
+    <a href="manifest.json">Манифест</a>
+  </div>
+  <div id="baselines" class="table-wrap section"></div>
+  <details><summary>Область сборки</summary><div id="scope"></div></details>
 </section>
-<footer class="footer">Routing Dashboard · данные сформированы сборщиком · внешние скрипты и трекеры не используются</footer>
-</div>
+</main>
 <script>window.ROUTING_DATA=__PAYLOAD__;</script>
 <script>
 const D=window.ROUTING_DATA,S=D.summary;
@@ -183,32 +312,45 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const safeUrl=u=>{const s=String(u??'');return s.startsWith('https://')?esc(s):'#'};
 const badge=v=>`<span class="badge ${v==='VPN'?'vpn':v==='Direct'?'direct':'neutral'}">${esc(v||'—')}</span>`;
 const empty=(text,colspan=1)=>`<tr><td colspan="${colspan}" class="empty">${esc(text)}</td></tr>`;
-$('built').textContent='Сборка: '+new Date(D.meta.builtAt).toLocaleString('ru-RU',{timeZone:'UTC'})+' UTC';
-$('commit').textContent=D.meta.commit?'Commit: '+D.meta.commit:'Локальная сборка';
-$('release').href=D.meta.releaseUrl;$('actions').href=D.meta.runUrl;$('repository').href='https://github.com/'+D.meta.repository;
-const cards=[['Доменных условий',fmt(S.domains),fmt(S.exact)+' exact · '+fmt(S.suffix)+' suffix'],['Compact-доменов',fmt(S.coreDomains),'компактный профиль'],['Smart-доменов',fmt(S.smartDomains),'Compact + популярные из Full'],['Источников',fmt(S.sources),'автообновление 4 раза в сутки'],['Сети приложений',fmt(S.servicePrefixes),'проверенные сети Telegram'],['Точные IP',fmt(S.registryPrefixes),'отдельный registry-набор'],['Широкие CIDR',fmt(S.registryCidrPrefixes),'необязательное дополнение'],['Direct-исключения',fmt(S.directRules),'приоритет над VPN'],['Размер доменного SRS',bytes(S.srsBytes),'двоичный rule-set']];
-$('cards').innerHTML=cards.map(([l,v,h])=>`<div class="card"><div class="label">${l}</div><div class="value">${v}</div><div class="hint">${h}</div></div>`).join('');
-$('downloads').innerHTML=D.downloads.map(x=>`<article class="download"><h3>${esc(x.title)}</h3><p>${esc(x.description)} · ${bytes(x.bytes)}</p><div class="links"><a href="${safeUrl(x.url)}">Скачать SRS</a><a href="${safeUrl(x.shaUrl)}">SHA-256</a></div><div class="hash">${esc(x.sha256)}</div></article>`).join('');
+const repoUrl='https://github.com/'+D.meta.repository;
+$('built').textContent='Собрано '+new Date(D.meta.builtAt).toLocaleString('ru-RU',{timeZone:'UTC'})+' UTC';
+$('guide').href=repoUrl+'/blob/main/docs/USER_GUIDE.md';
+$('repository').href=repoUrl;
+$('release').href=D.meta.releaseUrl;
+$('actions').href=D.meta.runUrl;
+$('downloads').innerHTML=D.downloads.map(x=>`<tr>
+  <td><div class="dataset-name">${esc(x.title)}</div><div class="small">${esc(x.description)}</div></td>
+  <td class="size">${bytes(x.bytes)}</td>
+  <td class="files">
+    <a href="${safeUrl(x.url)}" aria-label="Скачать SRS · ${esc(x.title)}">SRS</a>
+    <a href="${safeUrl(x.shaUrl)}" aria-label="SHA-256 · ${esc(x.title)}">SHA-256</a>
+  </td>
+</tr>`).join('');
 function probes(){const q=$('probe-search').value.toLowerCase(),f=$('probe-filter').value;const rows=D.probes.filter(p=>(!f||p.final_decision===f)&&(!q||[p.domain,p.ip,p.matched_rule,(p.sources||[]).join(' ')].join(' ').toLowerCase().includes(q)));$('probe-count').textContent=`Показано ${fmt(rows.length)} из ${fmt(D.probes.length)}`;$('probe-rows').innerHTML=rows.length?rows.map(p=>`<tr><td class="domain">${esc(p.domain||p.ip)}</td><td>${badge(p.base_decision)}</td><td>${badge(p.final_decision)}</td><td>${badge(p.expected)}</td><td class="domain">${esc(p.matched_rule||'—')}</td><td>${esc((p.sources||[]).join(', ')||'—')}</td></tr>`).join(''):empty('Ничего не найдено',6)}
 $('probe-search').addEventListener('input',probes);$('probe-filter').addEventListener('change',probes);probes();
-$('source-rows').innerHTML=D.sources.map(s=>`<tr><td class="domain"><a href="${safeUrl(s.url)}">${esc(s.id)}</a></td><td>${fmt(s.conditions)}</td><td>${fmt(s.ips)}</td><td>${fmt(s.invalid)}</td><td>${fmt(s.filtered)}</td><td class="sha">${esc(s.sha256)}</td></tr>`).join('');
+$('source-rows').innerHTML=D.sources.map(s=>`<tr><td class="domain"><a href="${safeUrl(s.url)}">${esc(s.id)}</a></td><td>${fmt(s.conditions)}</td><td>${fmt(s.ips)}</td><td>${fmt(s.invalid)}</td><td>${fmt(s.filtered)}</td></tr>`).join('');
 function exclusions(){const q=$('exclusion-search').value.toLowerCase();const rows=D.exclusions.filter(x=>!q||[x.domain,x.reason,(x.sources||[]).join(' ')].join(' ').toLowerCase().includes(q));$('exclusion-count').textContent=`Показано ${fmt(rows.length)} из ${fmt(D.exclusions.length)}`;$('exclusion-rows').innerHTML=rows.length?rows.map(x=>`<tr><td class="domain">${esc(x.domain)}</td><td><code>${esc(x.kind)}</code></td><td>${esc(x.reason)}</td><td>${esc((x.sources||[]).join(', '))}</td></tr>`).join(''):empty('Ничего не найдено',4)}
 $('exclusion-search').addEventListener('input',exclusions);exclusions();
 const C=D.changes;
-$('change-cards').innerHTML=[['Добавлено',fmt(C.total_added??S.added),'vpn'],['Удалено',fmt(C.total_removed??S.removed),'direct'],['Новое покрытие',fmt(C.effective_added??S.effectiveAdded),'vpn'],['Потеряно покрытие',fmt(C.effective_removed??S.effectiveRemoved),(C.effective_removed??S.effectiveRemoved)?'danger':'vpn']].map(([l,v,c])=>`<div class="card"><div class="label">${l}</div><div class="value ${c}">${v}</div></div>`).join('');
+const changeStats=[
+  ['Добавлено условий',C.total_added??S.added],
+  ['Удалено условий',C.total_removed??S.removed],
+  ['Новое покрытие',C.effective_added??S.effectiveAdded],
+  ['Потеряно покрытие',C.effective_removed??S.effectiveRemoved]
+];
+$('change-stats').innerHTML=changeStats.map(([label,count])=>`<div><dt>${label}</dt><dd>${fmt(count)}</dd></div>`).join('');
 function listRows(items,input,output,emptyText){const q=$(input).value.toLowerCase(),rows=(items||[]).filter(x=>x.toLowerCase().includes(q));$(output).innerHTML=rows.length?rows.map(x=>`<tr><td class="domain">${esc(x)}</td></tr>`).join(''):empty(emptyText)}
 function changeLists(){const groups=C.by_kind||{},added=Object.values(groups).flatMap(x=>x.added_sample||[]),removed=Object.values(groups).flatMap(x=>x.removed_sample||[]);listRows(added,'added-search','added-rows','Добавлений нет');listRows(removed,'removed-search','removed-rows','Удалений нет');$('lost-rows').innerHTML=(C.effective_removed_sample||[]).length?C.effective_removed_sample.map(x=>`<tr><td class="domain danger">${esc(x)}</td></tr>`).join(''):empty('Потерянного покрытия нет')}
 $('added-search').addEventListener('input',changeLists);$('removed-search').addEventListener('input',changeLists);changeLists();
-$('service-baseline').textContent='Baseline: '+D.services.baseline+'. Общие облачные сети не включаются.';
-$('service-rows').innerHTML=D.services.sources.map(s=>`<tr><td>${esc(s.service)}</td><td>${fmt(s.ipv4)}</td><td>${fmt(s.ipv6)}</td><td class="domain"><a href="${safeUrl(s.url)}">${esc(s.url)}</a></td></tr>`).join('');
+$('service-rows').innerHTML=D.services.sources.map(s=>`<tr><td>${esc(s.service)}</td><td>${fmt(s.ipv4)}</td><td>${fmt(s.ipv6)}</td><td><a href="${safeUrl(s.url)}">Список</a></td></tr>`).join('');
 function paginatedNetwork(key,items,emptyText){
   const state={page:0},pageSize=250;
   const render=()=>{
     const q=$(key+'-search').value.toLowerCase(),rows=items.filter(x=>x.toLowerCase().includes(q));
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));state.page=Math.max(0,Math.min(state.page,pages-1));
     const start=state.page*pageSize,visible=rows.slice(start,start+pageSize);
-    $(key+'-count').textContent=rows.length?`Показано ${fmt(start+1)}–${fmt(start+visible.length)} из ${fmt(rows.length)} · страница ${state.page+1} из ${pages}`:emptyText;
-    $(key+'-list').innerHTML=visible.length?visible.map(x=>`<code class="download">${esc(x)}</code>`).join(''):`<div class="empty">${esc(emptyText)}</div>`;
+    $(key+'-count').textContent=rows.length?`${fmt(start+1)}–${fmt(start+visible.length)} из ${fmt(rows.length)}`:emptyText;
+    $(key+'-list').innerHTML=visible.map(x=>`<code>${esc(x)}</code>`).join('');
     $(key+'-prev').disabled=state.page===0;$(key+'-next').disabled=state.page>=pages-1;
   };
   $(key+'-search').addEventListener('input',()=>{state.page=0;render()});
@@ -244,8 +386,8 @@ async function loadShards(keys){
 }
 function explainDomain(input){
   const out=$('lookup-result'),domain=String(input||'').trim().toLowerCase().replace(/^\.+|\.+$/g,'');
-  if(!/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(domain)){out.innerHTML='<span class="danger">Некорректный домен.</span> Введите имя вида <code>example.com</code>.';return}
-  out.textContent='Ищу совпадения…';
+  if(!/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(domain)){out.innerHTML='<span class="danger">Введите домен вида <code>example.com</code>.</span>';return}
+  out.textContent='Поиск…';
   const labels=domain.split('.'),candidates=[];
   for(let i=0;i<labels.length;i++)candidates.push(labels.slice(i).join('.'));
   loadShards(candidates.map(shardKey)).then(sets=>{
@@ -253,28 +395,30 @@ function explainDomain(input){
     for(const set of sets){for(const kind of ['domain','domain_suffix']){for(const v of set[kind])merged[kind].add(v)}}
     let matched='',kind='';
     for(const candidate of candidates){
-      if(merged.domain.has(candidate)){matched=candidate;kind='domain';break}
+      if(candidate===domain&&merged.domain.has(candidate)){matched=candidate;kind='domain';break}
       if(merged.domain_suffix.has(candidate)){matched=candidate;kind='domain_suffix';break}
     }
-    const badgeHtml=matched?'<span class="badge vpn">VPN</span>':'<span class="badge direct">Direct</span>';
-    let html=`<div style="margin-bottom:10px">${badgeHtml} <b>${esc(domain)}</b></div>`;
+    let html=`<div><b>${esc(domain)}</b></div>`;
     if(matched){
-      html+=`<div>Сработало правило: <code>${esc(kind)}</code> → <code>${esc(matched)}</code></div>`;
-      html+=`<div class="small" style="margin-top:6px">Проверено сверху вниз: ${candidates.map(c=>esc(c)).join(' → ')}</div>`;
+      html+=`<div class="small">Правило <code>${esc(kind)}</code> → <code>${esc(matched)}</code></div>`;
     }else{
-      html+='<div>Совпадений в доменном наборе нет: трафик пойдёт напрямую.</div>';
-      html+='<div class="small" style="margin-top:6px">Если ресурс заблокирован, предложите его через issue — домен попадёт в <code>manual-vpn.json</code>.</div>';
+      html+='<div class="small">Совпадений в наборе Full нет.</div>';
     }
     out.innerHTML=html;
-  }).catch(err=>{out.innerHTML=`<span class="danger">Не удалось загрузить шард.</span> <span class="small">${esc(err.message)}. Поиск работает на опубликованной странице GitHub Pages.</span>`});
+  }).catch(err=>{out.innerHTML=`<span class="danger">Не удалось загрузить правила.</span> <span class="small">${esc(err.message)}</span>`});
 }
 $('lookup-run').addEventListener('click',()=>explainDomain($('lookup-input').value));
 $('lookup-input').addEventListener('keydown',event=>{if(event.key==='Enter')explainDomain(event.target.value)});
-$('direct-rules').innerHTML='Условий: '+fmt(S.directRules)+'. Пустой набор безопасен и не имеет совпадений.'+(D.directRulesList.length?'<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Правило</th><th>Причина</th><th>Пересмотр</th></tr></thead><tbody>'+D.directRulesList.map(x=>`<tr><td class="domain">${esc(x.domain)}</td><td>${esc(x.reason)}</td><td>${esc(x.review_after)}</td></tr>`).join('')+'</tbody></table></div>':'');
+$('direct-rules').innerHTML=`<p class="small">Правил · ${fmt(S.directRules)}</p>`+(D.directRulesList.length?'<div class="table-wrap"><table><thead><tr><th>Правило</th><th>Причина</th><th>Пересмотр</th></tr></thead><tbody>'+D.directRulesList.map(x=>`<tr><td class="domain">${esc(x.domain)}</td><td>${esc(x.reason)}</td><td>${esc(x.review_after)}</td></tr>`).join('')+'</tbody></table></div>':'');
 $('baselines').innerHTML=`<table><tbody><tr><td>Доменный baseline</td><td><code>${esc(D.validation.domainBaseline)}</code></td></tr><tr><td>Сервисный baseline</td><td><code>${esc(D.validation.serviceBaseline)}</code></td></tr><tr><td>Registry baseline</td><td><code>${esc(D.validation.registryBaseline)}</code></td></tr><tr><td>Компилятор</td><td><code>${esc(D.validation.compiler.version)}</code></td></tr><tr><td>sing-box check</td><td><span class="badge vpn">${esc(D.validation.compiler.sing_box_check)}</span></td></tr></tbody></table>`;
-$('scope').innerHTML=Object.entries(D.validation.scope).map(([k,v])=>`<div class="download"><code>${esc(k)}</code>: <b>${esc(v)}</b></div>`).join('');
-document.querySelectorAll('.tabs button').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('.tabs button,.panel').forEach(x=>x.classList.remove('active'));button.classList.add('active');$(button.dataset.tab).classList.add('active');history.replaceState(null,'','#'+button.dataset.tab)}));
-const initial=location.hash.slice(1);if($(initial)&&document.querySelector(`[data-tab="${initial}"]`))document.querySelector(`[data-tab="${initial}"]`).click();
+$('scope').innerHTML=Object.entries(D.validation.scope).map(([k,v])=>`<div class="scope-row"><code>${esc(k)}</code><b>${esc(v)}</b></div>`).join('');
+const tabs=document.querySelectorAll('.tabs button');
+tabs.forEach(button=>button.addEventListener('click',()=>{
+  tabs.forEach(tab=>tab.setAttribute('aria-pressed',String(tab===button)));
+  document.querySelectorAll('.panel').forEach(panel=>panel.classList.toggle('active',panel.id===button.dataset.tab));
+  history.replaceState(null,'','#'+button.dataset.tab);
+}));
+Array.from(tabs).find(tab=>tab.dataset.tab===location.hash.slice(1))?.click();
 </script>
 </body>
 </html>"""

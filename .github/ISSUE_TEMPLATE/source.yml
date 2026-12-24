@@ -1,5 +1,5 @@
 name: Предложить источник
-description: Предложите новый публичный список доменов или IP для покрытия
+description: Публичный список доменов или IP
 title: "Источник: "
 labels: ["source", "enhancement"]
 body:
@@ -7,7 +7,7 @@ body:
     id: url
     attributes:
       label: URL источника
-      description: Прямая HTTPS-ссылка на список
+      description: Прямая HTTPS-ссылка
       placeholder: https://example.com/list.lst
     validations:
       required: true
@@ -30,16 +30,15 @@ body:
     id: coverage
     attributes:
       label: Покрытие и примеры
-      description: Что покрывает источник, сколько записей, примеры. Частота обновлений.
+      description: Назначение, количество записей и частота обновлений
     validations:
       required: true
   - type: textarea
     id: overlap
     attributes:
       label: Пересечения
-      description: Является ли источник агрегатом уже подключённых списков? Если да — каких?
+      description: Перечислите совпадающие списки.
   - type: input
     id: license
     attributes:
       label: Лицензия
-      description: Лицензия источника, если известна

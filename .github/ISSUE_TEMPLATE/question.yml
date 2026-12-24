@@ -1,5 +1,5 @@
 name: Вопрос по настройке
-description: Вопрос о подключении наборов в AWG Manager или sing-box
+description: Подключение в AWG Manager или sing-box
 title: "Вопрос: "
 labels: ["question"]
 body:
@@ -7,7 +7,7 @@ body:
     id: question
     attributes:
       label: Вопрос
-      description: Опишите, что вы хотите сделать и что не получается
+      description: Цель и возникшая проблема
     validations:
       required: true
   - type: input
@@ -24,5 +24,5 @@ body:
     id: config
     attributes:
       label: Конфигурация
-      description: Правила маршрутизации и DNS (без личных данных и ключей)
+      description: Удалите ключи и личные данные перед отправкой.
       render: json

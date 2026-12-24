@@ -1,5 +1,5 @@
 name: Ресурс идёт не по тому маршруту
-description: Сообщите о ресурсе, который идёт Direct, но должен идти через VPN, или наоборот
+description: Сообщение о неверном маршруте
 title: "Unrouted: example.com"
 labels: ["unrouted", "coverage"]
 body:
@@ -15,7 +15,6 @@ body:
     id: provider
     attributes:
       label: Провайдер и регион
-      placeholder: Например, Москва, домашний провайдер
     validations:
       required: true
   - type: dropdown
@@ -47,7 +46,6 @@ body:
     id: details
     attributes:
       label: Диагностика
-      description: Приложите route trace, сработавшее правило, DNS-результат и описание недоступности.
-      placeholder: Что происходит при открытии ресурса? Какой outbound и правило показывает AWG Manager?
+      description: Сработавшее правило, outbound, DNS-результат и симптом
     validations:
       required: true

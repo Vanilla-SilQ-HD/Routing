@@ -1,5 +1,5 @@
 name: Ошибка сборки
-description: Сообщите о сбое сборки, публикации или валидации
+description: Сбой сборки или публикации
 title: "Сборка: "
 labels: ["build", "bug"]
 body:
@@ -28,7 +28,6 @@ body:
     id: log
     attributes:
       label: Фрагмент лога
-      description: Сообщение об ошибке и окружающий контекст
       render: text
     validations:
       required: true
