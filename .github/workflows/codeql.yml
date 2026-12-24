@@ -9,10 +9,7 @@ on:
       - 'routing/**'
       - '.github/workflows/codeql.yml'
   pull_request:
-    paths:
-      - 'scripts/**'
-      - 'routing/**'
-      - '.github/workflows/codeql.yml'
+    branches: [main]
   schedule:
     - cron: '41 4 * * 1'
 

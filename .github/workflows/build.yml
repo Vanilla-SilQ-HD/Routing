@@ -31,16 +31,7 @@ on:
       - 'pyproject.toml'
       - '.github/workflows/build.yml'
   pull_request:
-    paths:
-      - 'scripts/**'
-      - 'routing/**'
-      - 'schemas/**'
-      - 'config/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'requirements-dev.txt'
-      - 'pyproject.toml'
-      - '.github/workflows/build.yml'
+    branches: [main]
 
 permissions:
   contents: read
