@@ -16,22 +16,23 @@ class ExampleConfigTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 data = json.loads((ROOT / "examples" / name).read_text(encoding="utf-8"))
-                tags = {rs["tag"] for rs in data["route"]["rule_set"]}
+                rule_sets = {rs["tag"]: rs for rs in data["route"]["rule_set"]}
                 self.assertGreaterEqual(
-                    tags,
+                    rule_sets.keys(),
                     {"routing-services-udp", "routing-direct-exceptions", domain_set, "routing-services", "routing-registry-ip"},
                 )
-                rules = data["route"]["rules"]
-                direct_index = next(i for i, r in enumerate(rules) if r.get("outbound") == "direct")
-                udp_index = next(i for i, r in enumerate(rules) if r.get("rule_set") == ["routing-services-udp"])
-                # UDP-only sets are the only VPN rules allowed above Direct exceptions.
-                vpn_index = next(i for i, r in enumerate(rules) if r.get("outbound") == "vpn" and i != udp_index)
-                self.assertLess(udp_index, direct_index)
-                self.assertLess(direct_index, vpn_index)
-                self.assertEqual(rules[direct_index]["rule_set"], ["routing-direct-exceptions"])
+                ru_direct = rule_sets["routing-ru-direct-lite"]
+                self.assertEqual(ru_direct["url"], "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-lite.singbox.srs")
+                self.assertEqual(ru_direct["format"], "binary")
                 self.assertEqual(
-                    set(rules[vpn_index]["rule_set"]),
-                    {domain_set, "routing-services", "routing-registry-ip"},
+                    [(rule["rule_set"], rule["outbound"]) for rule in data["route"]["rules"] if "rule_set" in rule],
+                    [
+                        (["routing-services-udp"], "vpn"),
+                        (["routing-direct-exceptions"], "direct"),
+                        ([domain_set, "routing-services"], "vpn"),
+                        (["routing-ru-direct-lite"], "direct"),
+                        (["routing-registry-ip"], "vpn"),
+                    ],
                 )
                 self.assertEqual(data["route"]["final"], "direct")
                 self.assertEqual(data["route"]["default_domain_resolver"], "dns-direct")

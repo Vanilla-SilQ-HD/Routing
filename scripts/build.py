@@ -1162,7 +1162,7 @@ def make_presets(release_base: str) -> dict[str, Any]:
             "iconSlug": "router",
             "category": "custom",
             "notice": preset.notice,
-            "engines": {"singbox": {"ruleSets": preset.rule_sets(release_base), "action": "tunnel"}},
+            "engines": {"singbox": {"ruleSets": preset.rule_sets(release_base), "action": preset.action}},
         }
         for preset in PRESETS
     ]

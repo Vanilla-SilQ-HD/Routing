@@ -7,7 +7,7 @@ report, Pages step) reads the inventory from here instead of keeping its own cop
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,13 @@ DATASETS: tuple[Dataset, ...] = (
 
 DATASET_NAMES: tuple[str, ...] = tuple(d.name for d in DATASETS)
 
+RU_DIRECT_RELEASE = "https://github.com/kyoresuas/ru-direct/releases/latest/download/"
+RU_DIRECT_RULESETS = {
+    "routing-ru-direct-lite": RU_DIRECT_RELEASE + "ru-lite.singbox.srs",
+    "routing-ru-direct-standard": RU_DIRECT_RELEASE + "ru-standard.singbox.srs",
+    "routing-ru-direct-full": RU_DIRECT_RELEASE + "ru-full.singbox.srs",
+}
+
 
 @dataclass(frozen=True)
 class Preset:
@@ -40,9 +47,12 @@ class Preset:
     title: str  # display name
     tags: tuple[str, ...]  # rule-set tags, in evaluation order
     notice: str  # user-facing caveat
+    action: Literal["tunnel", "direct"] = "tunnel"
 
     def rule_sets(self, release_base: str) -> list[dict[str, str]]:
-        return [{"tag": tag, "url": release_base + PRESET_FILES[tag]} for tag in self.tags]
+        urls = {tag: release_base + filename for tag, filename in PRESET_FILES.items()}
+        urls.update(RU_DIRECT_RULESETS)
+        return [{"tag": tag, "url": urls[tag]} for tag in self.tags]
 
 
 PRESET_FILES: dict[str, str] = {dataset.preset_tag: dataset.name + ".srs" for dataset in DATASETS if dataset.preset_tag}
@@ -74,6 +84,27 @@ PRESETS: tuple[Preset, ...] = (
         "Routing · Сервисы UDP",
         ("routing-services-udp",),
         "UDP-сети сервисов (голос Discord). Ставьте выше Direct-исключений; затрагивает только UDP.",
+    ),
+    Preset(
+        "routing-ru-direct-lite",
+        "Routing · ru-direct Lite",
+        ("routing-ru-direct-lite",),
+        "Банки, госуслуги и другие основные российские сервисы. Поставьте после доменного VPN и сетей приложений, перед точными IP.",
+        action="direct",
+    ),
+    Preset(
+        "routing-ru-direct-standard",
+        "Routing · ru-direct Standard",
+        ("routing-ru-direct-standard",),
+        "Все сервисы каталога ru-direct. Поставьте после доменного VPN и сетей приложений, перед точными IP.",
+        action="direct",
+    ),
+    Preset(
+        "routing-ru-direct-full",
+        "Routing · ru-direct Full",
+        ("routing-ru-direct-full",),
+        "Standard с дополнительными российскими подсетями. Поставьте после доменного VPN и сетей приложений, перед точными IP.",
+        action="direct",
     ),
 )
 

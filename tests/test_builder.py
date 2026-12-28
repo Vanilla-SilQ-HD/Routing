@@ -390,7 +390,9 @@ class BaselineGuardTests(unittest.TestCase):
 
 class AWGPresetTests(unittest.TestCase):
     def test_vpn_presets_never_route_direct_exceptions_to_vpn(self):
-        presets = build.make_presets("https://example.com/")["presets"]
+        presets = [
+            item for item in build.make_presets("https://example.com/")["presets"] if item["engines"]["singbox"]["action"] == "tunnel"
+        ]
         self.assertEqual({item["id"] for item in presets}, {"routing-full", "routing-compact", "routing-smart", "routing-wide-cidr", "routing-services-udp"})
         by_id = {item["id"]: {r["tag"] for r in item["engines"]["singbox"]["ruleSets"]} for item in presets}
         self.assertEqual(by_id["routing-full"], {"routing-services-udp", "routing", "routing-services", "routing-registry-ip"})
@@ -405,6 +407,17 @@ class AWGPresetTests(unittest.TestCase):
             for rule_set in engine["ruleSets"]:
                 self.assertTrue(rule_set["url"].startswith("https://example.com/"))
                 self.assertTrue(rule_set["url"].endswith(".srs"))
+
+    def test_ru_direct_presets_use_upstream_sets_with_direct_action(self):
+        engines = {item["id"]: item["engines"]["singbox"] for item in build.make_presets("https://example.com/")["presets"]}
+        release = "https://github.com/kyoresuas/ru-direct/releases/latest/download/"
+        for tier in ("lite", "standard", "full"):
+            with self.subTest(tier=tier):
+                identifier = f"routing-ru-direct-{tier}"
+                self.assertEqual(
+                    engines[identifier],
+                    {"ruleSets": [{"tag": identifier, "url": f"{release}ru-{tier}.singbox.srs"}], "action": "direct"},
+                )
 
 
 class SmartProfileTests(unittest.TestCase):

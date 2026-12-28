@@ -29,5 +29,6 @@
 | hoaxisr / vernette rulesets (RKN, unavailable, сервисы) | [hoaxisr/rulesets](https://github.com/hoaxisr/rulesets) — условия репозитория |
 | amatol/awgmanager-lists | [awgmanager-lists](https://github.com/amatol/awgmanager-lists) — агрегат открытых списков |
 | RockBlack-VPN | [ip-address](https://github.com/RockBlack-VPN/ip-address) — условия репозитория |
+| kyoresuas ru-direct (Lite, Standard, Full) | [MIT](https://github.com/kyoresuas/ru-direct/blob/main/LICENSE) |
 | Tranco top-1M (популярность для Smart) | [Tranco](https://tranco-list.eu/) — исследовательский рейтинг, свободное использование с указанием источника |
 | Public Suffix List | [MPL 2.0](https://publicsuffix.org/list/) |
