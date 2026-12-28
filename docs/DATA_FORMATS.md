@@ -77,7 +77,7 @@
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
-| `presets` | array<object> | Список готовых профилей для VPN-маршрута. |
+| `presets` | array<object> | Список готовых профилей для маршрутов VPN и Direct. |
 | `presets[].id` | string | Уникальный идентификатор пресета. |
 | `presets[].name` | string | Отображаемое имя пресета. |
 | `presets[].iconSlug` | string | Идентификатор иконки для интерфейса. |
@@ -85,7 +85,7 @@
 | `presets[].notice` | string | Подсказка по применению пресета. |
 | `presets[].engines` | object | Настройки пресета по движкам маршрутизации. |
 | `presets[].engines.singbox` | object | Правила пресета для sing-box. |
-| `presets[].engines.singbox.action` | const `"tunnel"` | Направлять совпавший трафик в туннель. |
+| `presets[].engines.singbox.action` | enum `tunnel` / `direct` | Маршрут для совпавшего трафика. |
 | `presets[].engines.singbox.ruleSets` | array<object> | SRS-наборы, составляющие пресет. |
 | `presets[].engines.singbox.ruleSets[].tag` | string | Имя набора правил в конфигурации sing-box. |
 | `presets[].engines.singbox.ruleSets[].url` | string | HTTPS-адрес бинарного SRS-набора. |

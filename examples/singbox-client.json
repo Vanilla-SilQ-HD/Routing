@@ -86,6 +86,14 @@
       },
       {
         "type": "remote",
+        "tag": "routing-ru-direct-lite",
+        "format": "binary",
+        "url": "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-lite.singbox.srs",
+        "http_client": { "detour": "direct" },
+        "update_interval": "24h"
+      },
+      {
+        "type": "remote",
         "tag": "routing-registry-ip",
         "format": "binary",
         "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-registry-ip.srs",
@@ -106,7 +114,17 @@
         "outbound": "direct"
       },
       {
-        "rule_set": ["routing-smart", "routing-services", "routing-registry-ip"],
+        "rule_set": ["routing-smart", "routing-services"],
+        "action": "route",
+        "outbound": "vpn"
+      },
+      {
+        "rule_set": ["routing-ru-direct-lite"],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": ["routing-registry-ip"],
         "action": "route",
         "outbound": "vpn"
       }

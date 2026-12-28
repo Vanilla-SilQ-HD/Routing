@@ -8,7 +8,7 @@
   "properties": {
     "presets": {
       "type": "array",
-      "description": "Список готовых профилей для VPN-маршрута.",
+      "description": "Список готовых профилей для маршрутов VPN и Direct.",
       "minItems": 1,
       "items": {
         "type": "object",
@@ -29,7 +29,7 @@
                 "description": "Правила пресета для sing-box.",
                 "required": ["ruleSets", "action"],
                 "properties": {
-                  "action": {"const": "tunnel", "description": "Направлять совпавший трафик в туннель."},
+                  "action": {"enum": ["tunnel", "direct"], "description": "Маршрут для совпавшего трафика."},
                   "ruleSets": {
                     "type": "array",
                     "description": "SRS-наборы, составляющие пресет.",
