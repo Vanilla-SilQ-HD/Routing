@@ -70,6 +70,12 @@ async function test(browser, width) {
     await page.goto(base + "#" + hash);
     await page.waitForURL(base + "report.html#" + hash);
   }
+  await page.goto(base + "monitoring.html");
+  assert.match(await page.innerText("main"), /ru-direct Lite/);
+  assert.match(await page.innerText("main"), /Проверено/);
+  await page.locator("summary").first().click();
+  assert.equal(await page.innerText("code"), "a".repeat(64));
+  await noOverflow();
   assert.deepEqual(errors, []);
   await context.close();
 }

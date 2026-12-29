@@ -12,7 +12,7 @@ class RecipeTests(unittest.TestCase):
     def test_existing_cli_paths_work_outside_the_checkout_in_isolated_mode(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("build", "explain", "gen_routes", "publish_release"):
+            for name in ("build", "explain", "gen_routes", "publish_release", "monitor", "restore_release", "check_mirrors"):
                 with self.subTest(script=name):
                     run = subprocess.run(
                         [sys.executable, "-I", str(root / "scripts" / (name + ".py")), "--help"], cwd=folder, text=True, capture_output=True, timeout=30

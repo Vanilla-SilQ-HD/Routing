@@ -1,0 +1,60 @@
+name: Monitor external services and ru-direct Lite
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      measure:
+        description: 'Also run external Globalping measurements'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: routing-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    name: Compare Lite with a verified release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install hashed dependency
+        run: python -m pip install --disable-pip-version-check --require-hashes -r requirements.txt
+      - name: Verify the stable Routing release
+        id: restore
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/restore_release.py restore
+      - name: Install the pinned sing-box compiler for the Lite comparison
+        continue-on-error: true
+        run: python scripts/install_tools.py
+      - name: Compare upstream Lite and record availability
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
+          RELEASE_TAG: ${{ steps.restore.outputs.tag }}
+          RUN_MONITOR: ${{ github.event_name == 'schedule' || inputs.measure }}
+        run: |
+          python scripts/monitor.py --build-dir restored --release-tag "$RELEASE_TAG" \
+            --output monitoring.json --html monitoring.html
+      - name: Save observations for subsequent mirror deployments
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: routing-monitoring
+          path: monitoring.json
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true

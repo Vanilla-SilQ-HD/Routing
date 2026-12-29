@@ -14,7 +14,7 @@ from .recovery import DATA_FILES
 from .release import MAX_ASSET_BYTES, PublishError
 from .util import file_sha256
 
-PAGES_FILES = {"index.html", "start.js", "start.css", "report.html", "manifest.json", "catalog.json", "presets.user.json"}
+PAGES_FILES = {"index.html", "start.js", "start.css", "report.html", "manifest.json", "catalog.json", "presets.user.json", "monitoring.html", "monitoring.json"}
 PAGES_FILES.update(dataset + ".srs" for dataset in DATASET_NAMES)
 
 
