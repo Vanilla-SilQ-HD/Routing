@@ -79,6 +79,27 @@ class ToolTests(unittest.TestCase):
         with patch("measure_memory.os.name", "posix"), patch("measure_memory.Path.read_text", return_value="Name:\tsing-box\nVmRSS:\t  456 kB\n"):
             self.assertEqual(measure_memory.rss_bytes(process), 456 * 1024)
 
+    def test_measurement_distinguishes_startup_from_a_running_process(self):
+        for line, started in ((b"sing-box started (0.01s)", True), (b"loading rules", False)):
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as folder:
+                rule = Path(folder) / "fixture.srs"
+                rule.write_bytes(b"fixture")
+
+                def process(*args, **kwargs):
+                    kwargs["stdout"].write(line)
+                    kwargs["stdout"].flush()
+                    return child
+
+                with patch.object(measure_memory.subprocess, "Popen") as popen, patch.object(measure_memory, "rss_bytes", return_value=4096):
+                    child = popen.return_value
+                    child.poll.return_value = None
+                    popen.side_effect = process
+                    with patch.object(measure_memory.time, "monotonic", side_effect=[0, 0.1, 0.2, 1, 1, 1]), patch.object(measure_memory.time, "sleep"):
+                        result = measure_memory.measure(Path("sing-box"), [rule], 0.15)
+                    self.assertEqual(result["max_rss_bytes"], 4096)
+                    self.assertEqual(result["startup_ms"], 200 if started else None)
+                    child.terminate.assert_called_once()
+
     def test_awg_output_validation_rejects_bad_presets(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

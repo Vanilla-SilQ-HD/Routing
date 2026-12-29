@@ -316,7 +316,7 @@ const badge=v=>`<span class="badge ${v==='VPN'?'vpn':v==='Direct'?'direct':'neut
 const empty=(text,colspan=1)=>`<tr><td colspan="${colspan}" class="empty">${esc(text)}</td></tr>`;
 const repoUrl='https://github.com/'+D.meta.repository;
 $('built').textContent='Собрано '+new Date(D.meta.builtAt).toLocaleString('ru-RU',{timeZone:'UTC'})+' UTC';
-$('guide').href=repoUrl+'/blob/main/docs/USER_GUIDE.md';
+$('guide').href=location.protocol==='file:'?repoUrl+'/blob/main/docs/USER_GUIDE.md':'index.html';
 $('repository').href=repoUrl;
 $('release').href=D.meta.releaseUrl;
 $('actions').href=D.meta.runUrl;

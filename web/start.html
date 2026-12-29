@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Выборочная маршрутизация для AWG Manager и sing-box. Подключите правила и проверьте домен.">
+  <title>Routing · Подключение</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="start.css">
+  <script defer src="start.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="./" aria-label="Routing, главная">
+        <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 23h3c9 0 9-15 18-15h2m-5-5 5 5-5 5"/>
+          <path d="M14 19c3 0 4 5 9 5h4m-5-5 5 5-5 5" stroke="#159569"/>
+        </svg>Routing
+      </a>
+      <nav aria-label="Основное меню">
+        <a href="#setup" id="nav-setup" aria-current="page">Подключение</a>
+        <a href="#lookup" id="nav-lookup">Проверка</a>
+        <a href="report.html">Отчёт</a>
+      </nav>
+      <a class="github" href="https://github.com/{{repo}}">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Для настройки без JavaScript откройте <a href="https://github.com/{{repo}}/blob/main/docs/USER_GUIDE.md">инструкцию</a>.</noscript>
+    <section id="setup" aria-labelledby="setup-title">
+      <h1 id="setup-title">VPN для нужных сайтов</h1>
+      <p class="lead">Остальной трафик идёт напрямую. Понадобится свой VPN.</p>
+      <div class="layout">
+        <div class="settings">
+          <fieldset>
+            <legend>Клиент</legend>
+            <div class="switch">
+              <label><input type="radio" name="client" value="awg" checked><span>AWG Manager</span></label>
+              <label><input type="radio" name="client" value="sing"><span>sing-box</span></label>
+            </div>
+          </fieldset>
+          <label for="profile">Профиль</label>
+          <select id="profile" aria-describedby="hint">
+            <option value="smart">Smart · для начала</option>
+            <option value="compact">Compact · меньше памяти</option>
+            <option value="full">Full · все домены</option>
+          </select>
+          <p class="hint" id="hint"></p>
+          <label class="choice"><input id="lite" type="checkbox" checked>ru-direct Lite <span>Банки и госуслуги</span></label>
+          <div id="awg">
+            <div class="actions">
+              <a class="primary" href="presets.user.json" download>Скачать пресеты <span aria-hidden="true">↓</span></a>
+              <button type="button" class="link" id="catalog">Скопировать URL каталога</button>
+            </div>
+            <p class="help" id="import"></p>
+            <details>
+              <summary>Как добавить пресеты</summary>
+              <p>Поместите <code>presets.user.json</code> в каталог данных AWG Manager. Если файл уже есть, объедините массивы <code>presets</code>. Сохраните свои записи.</p>
+              <p>Примените нужные пресеты, назначьте подключение для VPN и сверьте порядок. Все девять вариантов находятся в одном файле.</p>
+            </details>
+          </div>
+          <div id="sing" hidden>
+            <div class="actions">
+              <button type="button" class="primary" id="copy-route">Скопировать route</button>
+              <button type="button" class="link" id="copy-dns">Скопировать DNS</button>
+            </div>
+            <p class="help">sing-box 1.14+. Объедините блоки со своей конфигурацией. Замените <code>vpn</code> и <code>direct</code> именами ваших выходов.</p>
+            <details>
+              <summary>Посмотреть JSON</summary>
+              <pre id="snippet" tabindex="0"></pre>
+              <p>Полные примеры с SOCKS на 127.0.0.1:1080</p>
+              <a href="https://github.com/{{repo}}/blob/main/examples/singbox-client.json">Клиент · Smart</a> ·
+              <a href="https://github.com/{{repo}}/blob/main/examples/singbox-router.json">Роутер · Full</a>
+            </details>
+          </div>
+          <div id="feedback" role="status"></div>
+          <textarea id="clipboard" aria-label="Текст для ручного копирования" readonly hidden></textarea>
+        </div>
+        <aside aria-labelledby="order-title">
+          <h2 id="order-title">Порядок правил</h2>
+          <p>После локальных и системных правил. Срабатывает первое совпадение.</p>
+          <ol id="order"></ol>
+          <div class="final"><span>Остальной трафик</span><strong class="direct">Direct</strong></div>
+          <details class="options">
+            <summary>Дополнительные настройки</summary>
+            <label class="choice"><input type="checkbox" id="voice" checked>Discord Voice <span>UDP 50000–50099</span></label>
+            <label class="choice"><input type="checkbox" id="wide">Широкие сети CIDR</label>
+            <p>Широкие сети могут захватить соседние сайты. <a href="https://github.com/{{repo}}/blob/main/docs/IP-COVERAGE.md">Проверить покрытие</a></p>
+          </details>
+        </aside>
+      </div>
+    </section>
+    <section id="lookup" aria-labelledby="lookup-title" hidden>
+      <h1 id="lookup-title">Проверить маршрут</h1>
+      <p class="lead">По правилам выбранного профиля. Запросы к сайту не отправляются.</p>
+      <div class="layout">
+        <div class="settings">
+          <form id="lookup-form">
+            <label for="lookup-profile">Доменная база</label>
+            <select id="lookup-profile">
+              <option value="smart">Smart</option>
+              <option value="compact">Compact</option>
+              <option value="full">Full</option>
+            </select>
+            <label for="lookup-input">Домен</label>
+            <div class="search">
+              <input id="lookup-input" type="search" placeholder="example.com" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="254" required>
+              <button id="lookup-run" class="primary">Проверить</button>
+            </div>
+          </form>
+          <div id="lookup-result" role="status"></div>
+          <p class="help">Поиск учитывает доменные Direct-исключения. Известный IP, ru-direct и правила клиента могут изменить результат.</p>
+          <a href="https://github.com/{{repo}}/blob/main/docs/CLI.md#почему-выбран-маршрут">Проверить IP, порт и Lite в CLI ↗</a>
+        </div>
+        <aside aria-labelledby="sample-title">
+          <h2 id="sample-title">Примеры из сборки</h2>
+          <p>С Discord Voice, без ru-direct и широких сетей.</p>
+          <label for="sample">Адрес или подключение</label>
+          <select id="sample"></select>
+          <div id="sample-result" role="status"></div>
+          <a href="report.html#probes">Все примеры →</a>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>Данные <time id="built"></time></span>
+    <a href="https://github.com/{{repo}}/blob/main/docs/USER_GUIDE.md">Инструкция</a>
+    <a href="https://github.com/{{repo}}/releases/latest">Файлы</a>
+    <a href="monitoring.html">Мониторинг</a>
+  </footer>
+  <script type="application/json" id="data">{{data}}</script>
+</body>
+</html>

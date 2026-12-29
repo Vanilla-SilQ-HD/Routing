@@ -14,6 +14,12 @@ python scripts/validate_outputs.py dist/first
 - Для повтора из кеша используйте `python scripts/build.py --offline --previous dist/first/manifest.json --output dist/replay`.
 - Для замера RSS используйте `python scripts/measure_memory.py --seconds 5 dist/first/blocked-domains.srs`.
 
+## Проверка Pages
+
+Соберите сайт командой `python scripts/prepare_pages.py dist/first dist/site`. Откройте его по HTTP, например через `python -m http.server 8000 --bind 127.0.0.1 --directory dist/site`. Главная ограничена 100 КиБ HTML, CSS и JavaScript. Поиск загружает части выбранной базы по запросу.
+
+Для браузерных тестов нужны Node.js 20+ и Chrome. Выполните `npm ci --prefix tests/browser --ignore-scripts`, задайте `ROUTING_BROWSER_TESTS=1` и запустите `python -m unittest discover -s tests -p test_pages.py`. Для другого Chromium укажите путь к исполняемому файлу в `CHROME_BIN`.
+
 ## Публикация
 
 В форке включите GitHub Actions и Pages из GitHub Actions. Запустите **Build selective VPN rule sets** на `main`. После сверки SRS и контрольных сумм стабильный выпуск появляется в Releases, отчёт публикуется на Pages.

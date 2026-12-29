@@ -23,6 +23,7 @@ on:
     paths:
       - 'scripts/**'
       - 'routing/**'
+      - 'web/**'
       - 'schemas/**'
       - 'config/**'
       - 'tests/**'
@@ -81,7 +82,12 @@ jobs:
         run: |
           .tools/sing-box check --config examples/singbox-router.json
           .tools/sing-box check --config examples/singbox-client.json
+      - name: Install browser test driver
+        if: matrix.python-version == '3.13'
+        run: npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
       - name: Unit and integration tests with branch coverage
+        env:
+          ROUTING_BROWSER_TESTS: ${{ matrix.python-version == '3.13' && '1' || '0' }}
         run: |
           python -m coverage run -m unittest discover -s tests -v
           python -m coverage xml
@@ -154,29 +160,26 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import json, os, subprocess, sys
-          profiles = {"full": "dist/blocked-domains.srs", "compact": "dist/blocked-domains-core.srs"}
-          results = {}
-          for name, path in profiles.items():
-              out = subprocess.run([sys.executable, "scripts/measure_memory.py", path, "--seconds", "6"],
-                                   capture_output=True, text=True)
-              for line in out.stderr.splitlines():
-                  if "max_rss_bytes" in line:
-                      results[name] = json.loads(line[line.index("{"):])["max_rss_bytes"]
-          if not results:
-              print("Memory measurement unavailable", file=sys.stderr)
-              sys.exit(0)
-          summary = os.environ.get("GITHUB_STEP_SUMMARY")
-          limit = 64 * 1024 * 1024
-          lines = ["## sing-box memory (RSS)\n", "| Profile | Max RSS |", "| --- | ---: |"]
-          for name, rss in results.items():
-              lines.append(f"| {name} | {rss / 1024 / 1024:.1f} МБ |")
-          if summary:
-              with open(summary, "a", encoding="utf-8") as fh:
-                  fh.write("\n".join(lines) + "\n")
-          if results.get("compact", 0) > limit:
-              print(f"::warning::Compact profile RSS {results['compact'] / 1024 / 1024:.1f} МБ exceeds the 64 МБ advisory limit")
-          print(json.dumps(results))
+          import json, os
+          from pathlib import Path
+          from routing.datasets import PRESET_FILES
+          from routing.policy import PROFILE_TAGS
+          from scripts.measure_memory import measure
+
+          lines = ["## sing-box, local domain rule set", "| Profile | Peak RSS | Startup |", "| --- | ---: | ---: |"]
+          for name, tag in PROFILE_TAGS.items():
+              result = measure(Path(".tools/sing-box").resolve(), [Path("dist") / PRESET_FILES[tag]], 6)
+              rss = result["max_rss_bytes"] / (1024 * 1024)
+              startup = result["startup_ms"]
+              print(name, json.dumps(result))
+              if startup is None:
+                  print(f"::warning::{name} startup not observed within six seconds")
+              if name == "compact" and rss > 64:
+                  print(f"::warning::Compact RSS {rss:.1f} MiB exceeds the 64 MiB advisory limit")
+              label = f"{startup} ms" if startup is not None else "n/a"
+              lines.append(f"| {name} | {rss:.1f} MiB | {label} |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
           PY
       - name: Save complete reviewable result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
