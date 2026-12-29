@@ -277,8 +277,8 @@ def verify_candidate(directory: Path, root: Path, commit: str, *, allow_initial_
         if not allow_initial_baseline or validation["warnings"] != expected_warnings:
             raise PublishError("Initial baseline requires a first release or an explicit manual reset")
     elif validation["baseline"] == "large-change-candidate":
-        # A staged large-growth candidate is published as a pre-release, never as Latest.
-        if not any(str(w).startswith("Large coverage growth staged for review") for w in validation["warnings"]):
+        review_prefixes = ("Large coverage growth staged for review:", "Covered source drop staged for review:")
+        if not any(str(w).startswith(review_prefixes) for w in validation["warnings"]):
             raise PublishError("Large-change candidate is missing its review warning")
     elif validation["baseline"] != "previous-successful-or-approved-manifest":
         raise PublishError("Build has an unknown baseline or unresolved validation warnings")
@@ -440,6 +440,7 @@ def make_release_body(manifest: dict[str, Any], metadata: dict[str, Any], reposi
 def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], github: Any, tag: str) -> dict[str, Any]:
     if {p.name for p in assets.iterdir()} != RELEASE_FILES:
         raise PublishError("Unexpected release inventory")
+    is_candidate = manifest["validation"]["baseline"] == "large-change-candidate"
     latest = github.latest()
     if latest:
         inventory = {a["name"]: a for a in latest["assets"]}
@@ -458,8 +459,9 @@ def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], gi
                     checksum = github.download(inventory[name + ".srs.sha256"], limit=1024)
                     if hashlib.sha256(binary).hexdigest() != expected_hash or checksum != (assets / (name + ".srs.sha256")).read_bytes():
                         raise PublishError(f"Unchanged release failed binary integrity verification: {name}")
-                return {"status": "unchanged", "release_url": latest["html_url"], "tag": latest["tag_name"]}
-    is_candidate = manifest["validation"]["baseline"] == "large-change-candidate"
+                # Identical binaries can still hide a large, compensated source drop.
+                if not is_candidate:
+                    return {"status": "unchanged", "release_url": latest["html_url"], "tag": latest["tag_name"]}
     body = make_release_body(manifest, metadata, github.repository, tag)
     if is_candidate:
         body = "> **Candidate pre-release.** Проверьте изменение покрытия и запустите `promote_candidate`.\n\n" + body

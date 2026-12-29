@@ -168,6 +168,7 @@ td.domain, .prefixes code { font-family: ui-monospace, monospace; overflow-wrap:
 .prefixes code { padding: 4px 0; border-bottom: 1px solid var(--border); }
 .section, details { margin-top: 20px; }
 details > summary { margin-bottom: 10px; }
+#suffix-changes:not(:empty) { margin-bottom: 20px; }
 .notice { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
 .notice:empty { display: none; }
 .stats { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 0 0 18px; }
@@ -251,6 +252,7 @@ details > summary { margin-bottom: 10px; }
 </section>
 <section id="changes" class="panel" aria-label="Изменения">
   <dl id="change-stats" class="stats"></dl>
+  <div id="suffix-changes"></div>
   <div class="columns">
     <div>
       <h3>Добавленные условия</h3>
@@ -339,9 +341,31 @@ const changeStats=[
   ['Потеряно покрытие',C.effective_removed??S.effectiveRemoved]
 ];
 $('change-stats').innerHTML=changeStats.map(([label,count])=>`<div><dt>${label}</dt><dd>${fmt(count)}</dd></div>`).join('');
-function listRows(items,input,output,emptyText){const q=$(input).value.toLowerCase(),rows=(items||[]).filter(x=>x.toLowerCase().includes(q));$(output).innerHTML=rows.length?rows.map(x=>`<tr><td class="domain">${esc(x)}</td></tr>`).join(''):empty(emptyText)}
-function changeLists(){const groups=C.by_kind||{},added=Object.values(groups).flatMap(x=>x.added_sample||[]),removed=Object.values(groups).flatMap(x=>x.removed_sample||[]);listRows(added,'added-search','added-rows','Добавлений нет');listRows(removed,'removed-search','removed-rows','Удалений нет');$('lost-rows').innerHTML=(C.effective_removed_sample||[]).length?C.effective_removed_sample.map(x=>`<tr><td class="domain danger">${esc(x)}</td></tr>`).join(''):empty('Потерянного покрытия нет')}
-$('added-search').addEventListener('input',changeLists);$('removed-search').addEventListener('input',changeLists);changeLists();
+const scopes=[
+  ['suffix_narrowed','Осталось только точное имя'],
+  ['suffix_expanded','Теперь охвачены и поддомены']
+];
+$('suffix-changes').innerHTML=scopes.filter(([key])=>C[key]>0).map(([key,label])=>{
+  const sample=C[key+'_sample']||[];
+  const count=sample.length<C[key]?`${fmt(sample.length)} из ${fmt(C[key])}`:fmt(C[key]);
+  return `<details><summary>${label} · ${count}</summary><div class="scope-row"><code>${sample.map(esc).join(', ')}</code></div></details>`;
+}).join('');
+function changeList(action,emptyText){
+  const input=$(action+'-search'),output=$(action+'-rows');
+  const items=Object.entries(C.by_kind||{}).flatMap(([kind,group])=>
+    (group[action+'_sample']||[]).map(name=>[name,kind==='domain_suffix'?'Имя и поддомены':'Только имя']));
+  function render(){
+    const q=input.value.toLowerCase(),rows=items.filter(([name])=>name.toLowerCase().includes(q));
+    output.innerHTML=rows.length?rows.map(([name,scope])=>`<tr><td class="domain">${esc(name)}</td><td class="small">${scope}</td></tr>`).join(''):empty(q?'Ничего не найдено':emptyText,2);
+  }
+  input.addEventListener('input',render);render();
+}
+changeList('added','Добавлений нет');
+changeList('removed','Удалений нет');
+const narrowed=new Set(C.suffix_narrowed_sample||[]),lost=C.effective_removed_sample||[];
+$('lost-rows').innerHTML=lost.length?lost.map(name=>
+  `<tr><td class="domain danger">${esc(name)}</td><td class="small">${narrowed.has(name)?'Только поддомены':''}</td></tr>`
+).join(''):empty((C.effective_removed??S.effectiveRemoved)?'Примеры не сохранены':'Потерянного покрытия нет',2);
 $('service-rows').innerHTML=D.services.sources.map(s=>`<tr><td>${esc(s.service)}</td><td>${fmt(s.ipv4)}</td><td>${fmt(s.ipv6)}</td><td><a href="${safeUrl(s.url)}">Список</a></td></tr>`).join('');
 function paginatedNetwork(key,items,emptyText){
   const state={page:0},pageSize=250;

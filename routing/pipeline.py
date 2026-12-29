@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from routing.domains import PublicSuffixes, exclusion_reason, match_rule, minimize, normalize_domain
+from routing.domains import PublicSuffixes, exclusion_reason, minimize, normalize_domain, uncovered_domains
 from routing.sources import SourceSet
 
 
@@ -142,16 +142,14 @@ def minimize_domains(selected: DomainPolicy, psl: PublicSuffixes, popular: set[s
         if psl.registrable_domain(name) in popular:
             smart_suffix[name] = smart_suffix.get(name, 0) | mask
     smart_exact, smart_suffix = minimize(smart_exact, smart_suffix)
-    for names in (core_exact, core_suffix):
-        if any(not match_rule(name, smart_exact, smart_suffix) for name in names):
-            raise ValueError("Smart set lost a Compact condition")
+    if any(uncovered_domains(core_exact, core_suffix, smart_exact, smart_suffix)):
+        raise ValueError("Smart set lost a Compact condition")
     count = len(exact) + len(suffix)
     if count < minimum_output_domains:
         raise ValueError(f"Unexpectedly small final set: {count}")
     for name in suffix:
         if name not in manual_suffix and exclusion_reason("domain_suffix", name, selected.shared, psl, selected.service_owned):
             raise ValueError("Broad rule survived filtering")
-    for names in (original_exact, original_suffix):
-        if any(not match_rule(name, exact, suffix) for name in names):
-            raise ValueError("Minimization lost an input condition")
+    if any(uncovered_domains(original_exact, original_suffix, exact, suffix)):
+        raise ValueError("Minimization lost an input condition")
     return DomainSets(exact, suffix, core_exact, core_suffix, smart_exact, smart_suffix, original_exact, original_suffix, popular, before_minimize, count)
