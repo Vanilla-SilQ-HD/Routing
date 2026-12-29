@@ -116,10 +116,12 @@ class IssueCandidateTests(unittest.TestCase):
             def open(self, request, timeout):
                 return FakeResponse(self.payload)
 
-        comments = [{"id": 1, "body": "unrelated"}, {"id": 42, "body": COMMENT_MARKER + "\nКандидат..."}]
+        preview = {"id": 42, "body": COMMENT_MARKER + "\nКандидат...", "user": {"login": "github-actions[bot]", "type": "Bot"}}
+        unrelated = {"id": 1, "body": preview["body"], "user": {"login": "someone", "type": "User"}}
+        comments = [unrelated, preview, unrelated]
         with patch("urllib.request.build_opener", return_value=FakeOpener(comments)):
             self.assertEqual(find_bot_comment("https://api.github.com/repos/o/r", 7, {}), 42)
-        with patch("urllib.request.build_opener", return_value=FakeOpener([{"id": 1, "body": "x"}])):
+        with patch("urllib.request.build_opener", return_value=FakeOpener([unrelated])):
             self.assertIsNone(find_bot_comment("https://api.github.com/repos/o/r", 7, {}))
 
 

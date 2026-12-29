@@ -2,6 +2,8 @@
 
 При ошибке маршрута укажите ресурс, провайдера и регион, ожидаемый и фактический маршрут, версию набора и сработавшее правило. [Форма отчёта](https://github.com/Vanilla-SilQ-HD/Routing/issues/new?template=unrouted.yml)
 
+Для заявки с меткой `unrouted` проверьте предложение бота перед добавлением `approved`. Для VPN поддержаны домены, для Direct также точные публичные IP. Если GitHub запретил боту открыть PR, ссылка на сравнение веток будет в итогах запуска [Actions](https://github.com/Vanilla-SilQ-HD/Routing/actions/workflows/approved_candidate.yml). Проверьте изменения и дождитесь всех шести обязательных проверок.
+
 Для предложения источника укажите публичный HTTPS-адрес, формат, примеры и пересечения с текущими списками. Для ручных правил укажите причину и дату пересмотра Direct-исключений. [Предложить источник](https://github.com/Vanilla-SilQ-HD/Routing/issues/new?template=source.yml) · [Примеры правил](config/example-config/README.md)
 
 Проверки перед PR в активном окружении Python 3.11+
