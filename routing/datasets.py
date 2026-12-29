@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from .policy import EXCEPTIONS, PROFILE_TAGS, REGISTRY, RU_DIRECT_TIERS, SERVICES, VOICE, WIDE_CIDR, vpn_tags
+
 
 @dataclass(frozen=True)
 class Dataset:
@@ -21,24 +23,20 @@ class Dataset:
 
 
 DATASETS: tuple[Dataset, ...] = (
-    Dataset("blocked-domains", "Домены · Full", "Полная база для маршрутизации и DNS", "domain", None, "routing"),
-    Dataset("blocked-domains-core", "Домены · Compact", "Компактная база для слабых устройств", "domain", "core", "routing-core"),
-    Dataset("blocked-domains-smart", "Домены · Smart", "Compact + популярные домены из Full (Tranco)", "domain", "smart", "routing-smart"),
-    Dataset("blocked-services-ip", "Сети приложений", "Проверенные сети Telegram", "cidr", "service_networks", "routing-services"),
-    Dataset("blocked-services-udp", "Сети приложений · UDP", "Сети сервисов только для UDP", "cidr", "service_udp", "routing-services-udp"),
-    Dataset("blocked-registry-ip", "Точные IP", "Только /32 и /128 из блок-листов", "cidr", "registry_ip", "routing-registry-ip"),
-    Dataset("blocked-registry-ip-cidr", "Широкие CIDR", "Необязательное дополнение с предупреждением", "cidr", "registry_cidr", "routing-registry-ip-cidr"),
-    Dataset("routing-direct-exceptions", "Direct-исключения", "Приоритетные правила Direct", "domain", "direct_exceptions"),
+    Dataset("blocked-domains", "Домены · Full", "Полная база для маршрутизации и DNS", "domain", None, PROFILE_TAGS["full"]),
+    Dataset("blocked-domains-core", "Домены · Compact", "Компактная база для слабых устройств", "domain", "core", PROFILE_TAGS["compact"]),
+    Dataset("blocked-domains-smart", "Домены · Smart", "Compact + популярные домены из Full (Tranco)", "domain", "smart", PROFILE_TAGS["smart"]),
+    Dataset("blocked-services-ip", "Сети приложений", "Проверенные сети Telegram", "cidr", "service_networks", SERVICES),
+    Dataset("blocked-services-udp", "Сети приложений · UDP", "Сети сервисов только для UDP", "cidr", "service_udp", VOICE),
+    Dataset("blocked-registry-ip", "Точные IP", "Только /32 и /128 из блок-листов", "cidr", "registry_ip", REGISTRY),
+    Dataset("blocked-registry-ip-cidr", "Широкие CIDR", "Необязательное дополнение с предупреждением", "cidr", "registry_cidr", WIDE_CIDR),
+    Dataset("routing-direct-exceptions", "Direct-исключения", "Приоритетные правила Direct", "domain", "direct_exceptions", EXCEPTIONS),
 )
 
 DATASET_NAMES: tuple[str, ...] = tuple(d.name for d in DATASETS)
 
 RU_DIRECT_RELEASE = "https://github.com/kyoresuas/ru-direct/releases/latest/download/"
-RU_DIRECT_RULESETS = {
-    "routing-ru-direct-lite": RU_DIRECT_RELEASE + "ru-lite.singbox.srs",
-    "routing-ru-direct-standard": RU_DIRECT_RELEASE + "ru-standard.singbox.srs",
-    "routing-ru-direct-full": RU_DIRECT_RELEASE + "ru-full.singbox.srs",
-}
+RU_DIRECT_RULESETS = {"routing-ru-direct-" + tier: RU_DIRECT_RELEASE + f"ru-{tier}.singbox.srs" for tier in RU_DIRECT_TIERS}
 
 
 @dataclass(frozen=True)
@@ -50,40 +48,50 @@ class Preset:
     action: Literal["tunnel", "direct"] = "tunnel"
 
     def rule_sets(self, release_base: str) -> list[dict[str, str]]:
-        urls = {tag: release_base + filename for tag, filename in PRESET_FILES.items()}
-        urls.update(RU_DIRECT_RULESETS)
-        return [{"tag": tag, "url": urls[tag]} for tag in self.tags]
+        return [{"tag": tag, "url": rule_url(tag, release_base)} for tag in self.tags]
 
 
 PRESET_FILES: dict[str, str] = {dataset.preset_tag: dataset.name + ".srs" for dataset in DATASETS if dataset.preset_tag}
+
+
+def rule_url(tag: str, release_base: str) -> str:
+    if tag in RU_DIRECT_RULESETS:
+        return RU_DIRECT_RULESETS[tag]
+    return release_base + PRESET_FILES[tag]
+
 
 PRESETS: tuple[Preset, ...] = (
     Preset(
         "routing-full",
         "Routing · Full",
-        ("routing-services-udp", "routing", "routing-services", "routing-registry-ip"),
-        "Полная доменная база и точные IP. Direct-исключения настройте отдельным приоритетным правилом.",
+        vpn_tags("full"),
+        "Полная доменная база и точные IP. Добавьте отдельный пресет Direct-исключений.",
     ),
     Preset(
         "routing-compact",
         "Routing · Compact",
-        ("routing-services-udp", "routing-core", "routing-services", "routing-registry-ip"),
-        "Компактная доменная база без двух крупнейших реестров, сервисные сети и точные IP. Direct-исключения настраиваются отдельно.",
+        vpn_tags("compact"),
+        "Компактная база без двух крупнейших реестров. Добавьте отдельный пресет Direct-исключений.",
     ),
     Preset(
         "routing-smart",
         "Routing · Smart",
-        ("routing-services-udp", "routing-smart", "routing-services", "routing-registry-ip"),
-        "Compact плюс популярные домены из полного набора (Tranco top-1M): баланс покрытия и размера. Direct-исключения настраиваются отдельно.",
+        vpn_tags("smart"),
+        "Compact с популярными доменами из Full. Добавьте отдельный пресет Direct-исключений.",
     ),
-    Preset(
-        "routing-wide-cidr", "Routing · Wide CIDR", ("routing-registry-ip-cidr",), "Дополнительные широкие CIDR. Подключайте только после проверки покрытия."
-    ),
+    Preset("routing-wide-cidr", "Routing · Wide CIDR", (WIDE_CIDR,), "Дополнительные широкие CIDR. Подключайте только после проверки покрытия."),
     Preset(
         "routing-services-udp",
         "Routing · Сервисы UDP",
-        ("routing-services-udp",),
-        "UDP-сети сервисов (голос Discord). Ставьте выше Direct-исключений; затрагивает только UDP.",
+        (VOICE,),
+        "Discord Voice по UDP. Ставьте выше Direct-исключений. Уже входит в VPN-профили.",
+    ),
+    Preset(
+        EXCEPTIONS,
+        "Routing · Direct-исключения",
+        (EXCEPTIONS,),
+        "Поставьте после Discord Voice и перед доменным VPN-профилем.",
+        action="direct",
     ),
     Preset(
         "routing-ru-direct-lite",

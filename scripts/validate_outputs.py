@@ -7,10 +7,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import jsonschema
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from routing.release import BUILD_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = {
@@ -22,11 +28,11 @@ ARTIFACTS = {
 
 
 def validate_outputs(build_dir: Path, schema_dir: Path) -> list[str]:
-    errors: list[str] = []
+    errors = [f"Missing required build artifact: {name}" for name in sorted(BUILD_FILES | {"SHA256SUMS"}) if not (build_dir / name).is_file()]
     for artifact, schema_name in ARTIFACTS.items():
         path = build_dir / artifact
         if not path.is_file():
-            continue  # monitoring.json is optional (produced by the monitor job)
+            continue  # Missing required files were reported above. Monitoring is optional.
         try:
             data: Any = json.loads(path.read_text(encoding="utf-8"))
             schema = json.loads((schema_dir / schema_name).read_text(encoding="utf-8"))

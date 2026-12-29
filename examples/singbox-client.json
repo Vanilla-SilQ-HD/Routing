@@ -1,7 +1,11 @@
 {
-  "log": { "level": "warn" },
+  "log": {
+    "level": "warn"
+  },
   "experimental": {
-    "cache_file": { "enabled": true }
+    "cache_file": {
+      "enabled": true
+    }
   },
   "dns": {
     "servers": [
@@ -18,11 +22,15 @@
     ],
     "rules": [
       {
-        "rule_set": ["routing-direct-exceptions"],
+        "rule_set": [
+          "routing-direct-exceptions"
+        ],
         "server": "dns-direct"
       },
       {
-        "rule_set": ["routing-smart"],
+        "rule_set": [
+          "routing-smart"
+        ],
         "server": "dns-vpn"
       }
     ],
@@ -33,7 +41,9 @@
     {
       "type": "tun",
       "tag": "tun-in",
-      "address": ["172.19.0.1/30"],
+      "address": [
+        "172.19.0.1/30"
+      ],
       "mtu": 1400,
       "auto_route": true,
       "strict_route": true,
@@ -41,7 +51,10 @@
     }
   ],
   "outbounds": [
-    { "type": "direct", "tag": "direct" },
+    {
+      "type": "direct",
+      "tag": "direct"
+    },
     {
       "type": "socks",
       "tag": "vpn",
@@ -57,7 +70,9 @@
         "tag": "routing-services-udp",
         "format": "binary",
         "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-udp.srs",
-        "http_client": { "detour": "direct" },
+        "http_client": {
+          "detour": "direct"
+        },
         "update_interval": "6h"
       },
       {
@@ -65,7 +80,9 @@
         "tag": "routing-direct-exceptions",
         "format": "binary",
         "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/routing-direct-exceptions.srs",
-        "http_client": { "detour": "direct" },
+        "http_client": {
+          "detour": "direct"
+        },
         "update_interval": "6h"
       },
       {
@@ -73,7 +90,9 @@
         "tag": "routing-smart",
         "format": "binary",
         "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-domains-smart.srs",
-        "http_client": { "detour": "direct" },
+        "http_client": {
+          "detour": "direct"
+        },
         "update_interval": "6h"
       },
       {
@@ -81,7 +100,9 @@
         "tag": "routing-services",
         "format": "binary",
         "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-ip.srs",
-        "http_client": { "detour": "direct" },
+        "http_client": {
+          "detour": "direct"
+        },
         "update_interval": "6h"
       },
       {
@@ -89,7 +110,9 @@
         "tag": "routing-ru-direct-lite",
         "format": "binary",
         "url": "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-lite.singbox.srs",
-        "http_client": { "detour": "direct" },
+        "http_client": {
+          "detour": "direct"
+        },
         "update_interval": "24h"
       },
       {
@@ -97,34 +120,49 @@
         "tag": "routing-registry-ip",
         "format": "binary",
         "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-registry-ip.srs",
-        "http_client": { "detour": "direct" },
+        "http_client": {
+          "detour": "direct"
+        },
         "update_interval": "6h"
       }
     ],
     "rules": [
-      { "action": "sniff" },
       {
-        "rule_set": ["routing-services-udp"],
+        "action": "sniff"
+      },
+      {
+        "rule_set": [
+          "routing-services-udp"
+        ],
         "action": "route",
         "outbound": "vpn"
       },
       {
-        "rule_set": ["routing-direct-exceptions"],
+        "rule_set": [
+          "routing-direct-exceptions"
+        ],
         "action": "route",
         "outbound": "direct"
       },
       {
-        "rule_set": ["routing-smart", "routing-services"],
+        "rule_set": [
+          "routing-smart",
+          "routing-services"
+        ],
         "action": "route",
         "outbound": "vpn"
       },
       {
-        "rule_set": ["routing-ru-direct-lite"],
+        "rule_set": [
+          "routing-ru-direct-lite"
+        ],
         "action": "route",
         "outbound": "direct"
       },
       {
-        "rule_set": ["routing-registry-ip"],
+        "rule_set": [
+          "routing-registry-ip"
+        ],
         "action": "route",
         "outbound": "vpn"
       }
