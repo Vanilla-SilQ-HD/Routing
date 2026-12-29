@@ -7,11 +7,12 @@
 Проверки перед PR в активном окружении Python 3.11+
 
 ```sh
-python -m pip install --require-hashes -r requirements-dev.txt
+python -m pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 python scripts/install_tools.py
 make lint typecheck security coverage
 python scripts/validate_config.py
 python scripts/gen_docs.py --check
+python scripts/gen_routes.py --check
 ```
 
-При изменении источников приложите semantic diff из `domain-changes.json`. Формулируйте сообщения коммитов на английском в повелительной форме. [Сборка](docs/BUILD.md) · [GitHub Actions](.github/workflows/build.yml)
+При изменении источников приложите изменения покрытия из `domain-changes.json`. Формулируйте сообщения коммитов на английском в повелительной форме. [Сборка](docs/BUILD.md) · [GitHub Actions](.github/workflows/build.yml)
