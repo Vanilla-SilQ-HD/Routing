@@ -32,10 +32,13 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from routing.awg import make_catalog, make_presets, release_base
-from routing.domains import PublicSuffixes, match_rule, normalize_domain, parents, uncovered_domains
+from routing.decisions import Prefixes, RuleSet, UDPGroup
+from routing.domains import PublicSuffixes, normalize_domain, parents, uncovered_domains
 from routing.net import HTTPSRedirect
 from routing.networks import coverage, normalize_networks, parse_networks, prepare_services, prepare_udp_sources, restore_services, udp_rule
 from routing.pipeline import ParsedSource, apply_policy, minimize_domains, parse_domains
+from routing.policy import EXCEPTIONS, PROFILE_TAGS, REGISTRY, SERVICES, VOICE
+from routing.probes import check_probes
 from routing.recipe import recipe_hashes
 from routing.util import file_sha256, read_json, utc_now, write_json
 
@@ -897,61 +900,24 @@ def build(args: Any) -> None:
         raise BuildError("Registry IP set may contain only exact /32 and /128 addresses")
     registry_validation = validate_registry(previous, registry_networks, policy)
     registry_cidr_validation = validate_registry(previous, registry_cidr_networks, policy, section="registry_cidr")
-    probe_config = read_json(root / "config/probes.json")
-    expectations = probe_config.get("expectations", {})
-    probes = []
-    for domain in probe_config["domains"]:
-        name = normalize_domain(domain)
-        match = match_rule(name, exact, suffix)
-        direct_match = match_rule(name, direct_exact, direct_suffix)
-        mask = original_exact.get(name, 0) | original_suffix.get(name, 0)
-        for parent in parents(name):
-            mask |= original_suffix.get(parent, 0)
-        final_decision = "Direct" if direct_match else ("VPN" if match else "Direct")
-        expected = expectations.get(name)
-        if expected is not None and expected not in {"VPN", "Direct"}:
-            raise BuildError(f"Unexpected probe expectation for {name}: {expected}")
-        if expected is not None and final_decision != expected:
-            raise BuildError(f"Probe regression for {name}: expected {expected}, got {final_decision}")
-        # Smart must never demote a VPN decision made by Compact to Direct.
-        if match_rule(name, core_exact, core_suffix) and not direct_match and not match_rule(name, smart_exact, smart_suffix):
-            raise BuildError(f"Smart probe regression for {name}: Compact routes to VPN but Smart does not")
-        probes.append(
+    udp_rules = [rule for source in udp_sources for rule in source["rules"]]
+    try:
+        probes = check_probes(
+            read_json(root / "config/probes.json"),
             {
-                "domain": name,
-                "base_decision": "VPN" if match else "Direct",
-                "final_decision": final_decision,
-                "expected": expected,
-                "matched_type": match[0] if match else None,
-                "matched_rule": match[1] if match else None,
-                "direct_exception": direct_match[1] if direct_match else None,
-                "sources": [s["id"] for i, s in enumerate(sources_with_manual) if mask & (1 << i)],
-            }
+                PROFILE_TAGS["full"]: RuleSet(exact, suffix),
+                PROFILE_TAGS["compact"]: RuleSet(core_exact, core_suffix),
+                PROFILE_TAGS["smart"]: RuleSet(smart_exact, smart_suffix),
+                EXCEPTIONS: RuleSet(direct_exact, direct_suffix, Prefixes(normalize_networks(direct_ip_rules))),
+                SERVICES: RuleSet(prefixes=Prefixes(service_networks)),
+                VOICE: RuleSet(udp=tuple(UDPGroup.parse(rule) for rule in udp_rules)),
+                REGISTRY: RuleSet(prefixes=Prefixes(registry_networks)),
+            },
+            domains,
+            sources_with_manual,
         )
-    ip_expectations = probe_config.get("ip_expectations", {})
-    if set(ip_expectations) - set(probe_config.get("ips", [])):
-        raise BuildError("IP probe expectations missing from probes.json ips")
-    # An IP alone cannot match a rule that requires a protocol and destination port.
-    ip_sets = [
-        ("blocked-services-ip", service_networks),
-        ("blocked-registry-ip", [*registry_networks, *registry_cidr_networks]),
-    ]
-    for value in probe_config.get("ips", []):
-        address = ipaddress.ip_address(value)
-        found = [name for name, networks in ip_sets if any(address in network for network in networks if network.version == address.version)]
-        if ip_expectations.get(value) == "VPN" and not found:
-            raise BuildError(f"IP probe regression for {value}: expected VPN, no IP set contains it")
-        if ip_expectations.get(value) == "Direct" and found:
-            raise BuildError(f"IP probe regression for {value}: expected Direct, routed by {found}")
-        probes.append(
-            {
-                "ip": value,
-                "base_decision": "VPN" if found else "Direct",
-                "final_decision": "VPN" if found else "Direct",
-                "expected": ip_expectations.get(value),
-                "sources": found,
-            }
-        )
+    except ValueError as exc:
+        raise BuildError(str(exc)) from exc
     lock = read_json(root / "config/tools-lock.json")
     compiler = Path(args.sing_box).resolve() if args.sing_box else root / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
     if not compiler.is_file():
@@ -1005,7 +971,6 @@ def build(args: Any) -> None:
             for name in sorted(smart_suffix):
                 stream.write("domain:" + name + "\n")
         smart_compilation = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-domains-smart")
-        udp_rules = [rule for source in udp_sources for rule in source["rules"]]
         write_json(stage / "blocked-services-udp.json", {"version": lock["source_format_version"], "rules": udp_rules})
         (stage / "blocked-services-udp.txt").write_text("".join(str(n) + "\n" for n in udp_networks), encoding="utf-8")
         udp_compilation = compile_and_verify(stage, compiler, lock["source_format_version"], "blocked-services-udp")

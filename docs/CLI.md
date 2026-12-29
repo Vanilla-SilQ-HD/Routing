@@ -21,3 +21,20 @@
 Для локальной проверки публикации используйте `python scripts/publish_release.py --input dist --dry-run` с переменными `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_REF` и `GITHUB_EVENT_NAME` из доверенного запуска `main`.
 
 Команда `python scripts/publish_release.py retention --keep 5` показывает кандидатов на удаление. `--apply` выполняет удаление. [Workflow](../.github/workflows/build.yml)
+
+## Почему выбран маршрут
+
+Используйте локальный `dist` или распакуйте `routing-evidence.zip` и положите рядом `manifest.json` из того же выпуска. Укажите этот каталог через `--build-dir`. Команда сверяет файлы с хешами манифеста и показывает совпадения в порядке правил. Выигрывает первое.
+
+```sh
+python scripts/explain.py chatgpt.com --profile smart
+python scripts/explain.py 1.1.1.1
+python scripts/explain.py --ip 162.158.0.1 --network udp --port 50001
+python scripts/explain.py sberbank.com --ip 83.166.254.184 --ru-direct ru-lite.singbox.json --json
+```
+
+Последняя команда моделирует одновременное совпадение домена и IP. Это независимые входные данные. Команда не выполняет DNS-запросы и не читает настройки роутера.
+
+По умолчанию выбран Full с Discord Voice, без широких CIDR и ru-direct. Для сравнения используйте `--no-voice`, `--wide-cidr` или укажите локальный [JSON Lite](https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-lite.singbox.json). Для других вариантов добавьте `--ru-direct-tier standard` или `--ru-direct-tier full` и передайте соответствующий файл. Метка варианта задаётся вручную. В JSON результата есть время проверки и SHA-256 файла.
+
+Пропущенные поля перечислены в `unknown`. По одному домену можно проверить доменные правила. Для Discord Voice нужны IP, протокол и порт назначения. Если в клиенте домен скрыт или выше стоит собственное правило, фактический маршрут может отличаться.
