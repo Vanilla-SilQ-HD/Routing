@@ -15,17 +15,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Collection
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from routing.awg import DEFAULT_REPOSITORY
 from routing.errors import RoutingError
 from routing.github import GitHub
 from routing.monitor_report import html_report as html_report
 from routing.monitoring import classify_result as classify_result
-from routing.monitoring import previous_report, retained_lite
+from routing.monitoring import previous_report, retained_lite, usable_history
 from routing.net import CredentialSafeRedirect
 from routing.release import is_project_tag
 from routing.util import utc_now
@@ -100,7 +102,10 @@ def load_previous(url: str) -> dict[str, Any]:
     we mark it as unrestored so the caller can avoid overwriting good data.
     """
     try:
-        return cast(dict[str, Any], request_json(url))
+        data = request_json(url)
+        if not usable_history(data):
+            raise ValueError("Invalid monitoring history")
+        return data
     except urllib.error.HTTPError as exc:
         exc.close()
         if exc.code == 404:
@@ -138,7 +143,7 @@ def compact_domains(text: str) -> list[str]:
     return domains
 
 
-def select_rotation_targets(domains: list[str], sample_size: int, seed: str) -> list[str]:
+def select_rotation_targets(domains: Collection[str], sample_size: int, seed: str) -> list[str]:
     """Deterministically pick a daily-rotating sample so different runs probe
     different Compact domains without any randomness in the published artifact."""
     if not domains:
@@ -152,19 +157,13 @@ def select_rotation_targets(domains: list[str], sample_size: int, seed: str) -> 
 def update_stale_candidates(previous: dict[str, Any], results: list[dict[str, Any]], threshold: int) -> list[dict[str, Any]]:
     """Track domains that answer works_direct from RU probes for several runs in a
     row. These are only *candidates* for review: routes are never changed here."""
-    streaks: dict[str, int] = dict(previous.get("stale_streaks", {}))
-    vpn_results = [item for item in results if item.get("expected") != "Direct"]
-    current = {item["target"] for item in vpn_results}
-    for target in list(streaks):
-        if target not in current:
-            del streaks[target]
-    for item in vpn_results:
-        target = item["target"]
-        if item.get("status") == "works_direct":
-            streaks[target] = streaks.get(target, 0) + 1
-        else:
-            streaks.pop(target, None)
-    candidates = [{"domain": target, "consecutive_works_direct": count} for target, count in sorted(streaks.items()) if count >= threshold]
+    successful = {item["target"] for item in results}
+    for item in results:
+        if item.get("expected") == "Direct" or item.get("status") != "works_direct":
+            successful.discard(item["target"])
+    old = previous.get("stale_streaks", {})
+    streaks = {target: old.get(target, 0) + 1 for target in sorted(successful)}
+    candidates = [{"domain": target, "consecutive_works_direct": count} for target, count in streaks.items() if count >= threshold]
     previous["stale_streaks"] = streaks
     return candidates
 
@@ -211,17 +210,26 @@ def run_probe(config: dict[str, Any], target: str) -> dict[str, Any]:
         return {"target": target, "status": "unknown", "http_status": None, "error": str(exc)[:300], "probe_statuses": [], "observations": []}
 
 
-def history_source(pages_url: str) -> dict[str, Any]:
+def history_source(pages_url: str | None) -> dict[str, Any]:
     token = os.environ.get("GITHUB_TOKEN")
     repository = os.environ.get("GITHUB_REPOSITORY")
+    artifact_failed = False
     if repository and token:
         try:
             report = previous_report(GitHub(repository, token))
             if report is not None:
                 return report
         except (RoutingError, OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+            artifact_failed = True
             logger.warning("Cannot restore the monitoring artifact (%s). Trying Pages.", type(exc).__name__)
-    return load_previous(pages_url)
+    if not pages_url:
+        owner, project = (repository or DEFAULT_REPOSITORY).split("/", 1)
+        pages_url = f"https://{owner.lower()}.github.io/{project}/monitoring.json"
+    report = load_previous(pages_url)
+    if artifact_failed and not report["history"] and not report.get("lite"):
+        # A missing Pages file proves nothing when Actions could not be queried.
+        report["history_restored"] = False
+    return report
 
 
 def lite_observation(args: argparse.Namespace, previous: dict[str, Any], checked_at: str) -> dict[str, Any] | None:
@@ -252,7 +260,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--config", default=str(Path(__file__).resolve().parents[1] / "config/monitoring.json"))
-    parser.add_argument("--pages-url", default="https://vanilla-silq-hd.github.io/Routing/monitoring.json")
+    parser.add_argument("--pages-url", help="Fallback monitoring JSON URL (defaults to this repository's Pages)")
     parser.add_argument("--output", required=True)
     parser.add_argument("--html", required=True)
     parser.add_argument("--offline", action="store_true", help="Render previous observations without starting measurements")
@@ -263,9 +271,10 @@ def main() -> None:
     configure_logging(args.debug)
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
     previous = history_source(args.pages_url)
+    if not usable_history(previous):
+        raise RoutingError("Cannot restore monitoring history. Retry without replacing the previous report.")
     checked_at = utc_now()
-    history_restored = previous.get("history_restored", True)
-    history = previous.get("history", [])[-30:]
+    history = previous["history"][-30:]
     # Keep historical classifications without republishing HTTP headers or cookies.
     for measurement in history:
         for result in measurement["results"]:
@@ -276,8 +285,8 @@ def main() -> None:
     stale_candidates: list[dict[str, Any]] = previous.get("stale_candidates", [])
     if not args.offline and os.environ.get("RUN_MONITOR", "true").lower() == "true":
         # Fixed VPN targets, control Direct targets, plus a daily-rotating Compact sample.
-        targets = list(config["targets"])
         direct_targets = list(config.get("direct_targets", []))
+        targets = [target for target in config["targets"] if target not in direct_targets]
         rotation = config.get("rotation")
         rotated: list[str] = []
         if rotation:
@@ -285,7 +294,8 @@ def main() -> None:
                 domains = compact_domains((args.build_dir / "blocked-domains-core.txt").read_text(encoding="utf-8"))
             else:
                 domains = load_compact_domains(rotation["source_url"])
-            rotated = select_rotation_targets(domains, rotation["sample_size"], dt.datetime.now(dt.UTC).date().isoformat())
+            available = set(domains).difference(targets, direct_targets)
+            rotated = select_rotation_targets(available, rotation["sample_size"], dt.datetime.now(dt.UTC).date().isoformat())
         results = [run_probe(config, target) for target in targets + rotated]
         direct_results = [dict(run_probe(config, target), expected="Direct") for target in direct_targets]
         results.extend(direct_results)
@@ -301,7 +311,7 @@ def main() -> None:
         "provider": config["provider"]["name"],
         "vpn_measurement": "not_performed",
         "automatic_route_changes": False,
-        "history_restored": history_restored,
+        "history_restored": True,
         "stale_candidates": stale_candidates,
         "stale_streaks": previous.get("stale_streaks", {}),
         "history": history[-30:],
@@ -329,4 +339,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RoutingError as exc:
+        logger.error("%s", exc)
+        raise SystemExit(1)
