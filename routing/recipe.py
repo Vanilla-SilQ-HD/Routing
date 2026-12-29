@@ -18,6 +18,6 @@ def recipe_hashes(root: str | Path) -> dict[str, str]:
         paths.extend((root / package).rglob("*.py"))
     paths.extend((root / "schemas").rglob("*.json"))
     # The standalone report ships inside the release. The setup page is rendered separately.
-    paths.extend(root / "routing/web" / ("report." + ext) for ext in ("html", "css", "js"))
+    paths.extend(root / "routing/web" / name for name in ("report.html", "report.css", "report.js", "lookup.js"))
     paths += [root / "requirements.txt", root / "requirements-dev.txt", root / "pyproject.toml", root / ".github/workflows/build.yml"]
     return {p.relative_to(root).as_posix(): file_sha256(p) for p in sorted(paths) if p.is_file()}

@@ -1,5 +1,3 @@
-"use strict";
-
 const byId = id => document.getElementById(id);
 const data = JSON.parse(byId("data").textContent);
 const names = {smart: "Smart", compact: "Compact", full: "Full"};
@@ -104,50 +102,6 @@ function example() {
   showTrace(byId("sample-result"), sample.profiles[byId("lookup-profile").value]);
 }
 
-function normalize(input) {
-  const raw = input.trim().toLowerCase().replace(/\.$/, "");
-  if (!raw || /[\\/:@*?#%\s]/.test(raw)) return "";
-  try {
-    const host = new URL("https://" + raw).hostname;
-    const labels = host.split(".");
-    const valid = labels.length > 1 && labels.every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
-    return valid && host.length <= 253 && !/^[0-9.]+$/.test(host) ? host : "";
-  } catch {
-    return "";
-  }
-}
-
-const cache = new Map();
-async function fetchFile(path) {
-  if (cache.has(path)) return cache.get(path);
-  const response = await fetch(path + "?v=" + encodeURIComponent(data.version), {referrerPolicy: "no-referrer"});
-  if (!response.ok) throw new Error("Missing shard");
-  const file = await response.json();
-  if (cache.size >= 12) cache.delete(cache.keys().next().value);
-  cache.set(path, file);
-  return file;
-}
-
-async function matchDomain(domain, profile) {
-  const directory = profile.directory + "/";
-  const index = await fetchFile(directory + "index.json");
-  const labels = domain.split(".");
-  for (let i = 0; i < labels.length; i++) {
-    const name = labels.slice(i).join(".");
-    const key = name[0];
-    if (!Object.hasOwn(index.shards, key)) continue;
-    const file = await fetchFile(directory + key + ".json");
-    const conditions = file.rules[0];
-    for (const kind of ["domain", "domain_suffix"]) {
-      if (!Array.isArray(conditions[kind]) || conditions[kind].length !== index.shards[key][kind]) {
-        throw new Error("Incomplete shard");
-      }
-    }
-    if ((i === 0 && conditions.domain.includes(name)) || conditions.domain_suffix.includes(name)) return name;
-  }
-  return null;
-}
-
 let searchId = 0;
 async function lookup(event) {
   event.preventDefault();
@@ -168,10 +122,10 @@ async function lookup(event) {
         .sort((a, b) => b.domain.length - a.domain.length)[0];
     const matches = [];
     if (direct) matches.push({tag: data.directTag, value: direct.domain});
-    if (matched) matches.push({tag: profile.tag, value: matched});
+    if (matched) matches.push({tag: profile.tag, value: matched.value});
     showTrace(out, {decision: direct || !matched ? "Direct" : "VPN", matches});
   } catch {
-    if (id === searchId) out.textContent = "Не удалось загрузить часть базы. Повторите проверку позже.";
+    if (id === searchId) out.textContent = "Не удалось загрузить часть базы. Обновите страницу и повторите проверку.";
   }
 }
 

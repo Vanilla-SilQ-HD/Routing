@@ -58,6 +58,7 @@ assert not any(key.startswith('scripts.') for key in sys.modules)
                 "config/probes.json",
                 "routing/web/report.html",
                 "routing/web/report.js",
+                "routing/web/lookup.js",
                 "routing/web/report.css",
                 "requirements.txt",
                 "requirements-dev.txt",

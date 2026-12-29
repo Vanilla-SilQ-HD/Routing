@@ -17,7 +17,7 @@ from routing.datasets import DATASET_NAMES
 from routing.decisions import Destination, RuleSet, decide
 from routing.policy import EXCEPTIONS, PROFILE_TAGS
 from routing.site import MAX_START_BYTES
-from routing.util import write_json
+from routing.util import file_sha256, write_json
 from scripts.prepare_pages import CORE_FILES, prepare_pages
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,13 +59,14 @@ class PagesTests(unittest.TestCase):
             "direct_exceptions": {"rules": [{"kind": "domain", "domain": "direct.example.com"}]},
             "registry_ip": {"prefixes": ["DO_NOT_INLINE_IP_REGISTRY"]},
         }
-        write_json(self.build / "manifest.json", manifest)
         write_json(self.build / "catalog.json", make_catalog(release_base(DEFAULT_REPOSITORY), manifest["built_at"]))
         write_json(self.build / "presets.user.json", make_presets(release_base(DEFAULT_REPOSITORY)))
         exact = ["chatgpt.com", "xn--e1afmkfd.xn--p1ai"]
         for stem in ("blocked-domains", "blocked-domains-smart", "blocked-domains-core"):
             suffix = ["example.com"] if stem != "blocked-domains-core" else []
             write_json(self.build / (stem + ".json"), {"version": 3, "rules": [{"domain": exact, "domain_suffix": suffix}]})
+        manifest["output"] = {"files": {p.name: file_sha256(p) for p in self.build.glob("blocked-domains*.json")}}
+        write_json(self.build / "manifest.json", manifest)
         sets = {tag: RuleSet(exact) for tag in PROFILE_TAGS.values()}
         sets[EXCEPTIONS] = RuleSet()
         probes = [{"domain": "chatgpt.com", "profiles": {p: decide(Destination("chatgpt.com"), sets, profile=p).trace() for p in PROFILE_TAGS}}]
@@ -86,6 +87,12 @@ class PagesTests(unittest.TestCase):
             self.assertTrue((self.site / part / "x.json").is_file())
         self.assertTrue(json.loads((self.site / "monitoring.json").read_bytes())["unavailable"])
         with patch("routing.site.MAX_START_BYTES", 10), self.assertRaisesRegex(ValueError, "100 KiB"):
+            prepare_pages(self.build, self.site)
+
+    def test_lookup_rejects_a_profile_from_another_build(self):
+        source = self.build / "blocked-domains-smart.json"
+        source.write_bytes(source.read_bytes().replace(b"example.com", b"expired.com"))
+        with self.assertRaisesRegex(ValueError, "blocked-domains-smart.json"):
             prepare_pages(self.build, self.site)
 
     def test_existing_monitoring_is_published_and_a_missing_binary_is_an_error(self):

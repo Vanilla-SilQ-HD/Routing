@@ -10,12 +10,15 @@ import urllib.request
 from pathlib import Path
 
 from .datasets import DATASET_NAMES
+from .domain_shards import profile_directory
+from .policy import PROFILE_TAGS
 from .recovery import DATA_FILES
 from .release import MAX_ASSET_BYTES, PublishError
 from .util import file_sha256
 
 PAGES_FILES = {"index.html", "start.js", "start.css", "report.html", "manifest.json", "catalog.json", "presets.user.json", "monitoring.html", "monitoring.json"}
 PAGES_FILES.update(dataset + ".srs" for dataset in DATASET_NAMES)
+PAGES_FILES.update(profile_directory(profile) + "/index.json" for profile in PROFILE_TAGS)
 
 
 def prepare_data(source: Path, dest: Path, repository: str) -> None:

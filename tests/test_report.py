@@ -22,6 +22,7 @@ class ReportTests(unittest.TestCase):
                     name: "0" * 64
                     for name in (
                         "blocked-domains.srs",
+                        "blocked-domains.json",
                         "blocked-domains-core.srs",
                         "blocked-domains-smart.srs",
                         "blocked-services-ip.srs",
@@ -138,6 +139,7 @@ class ReportTests(unittest.TestCase):
             },
         )
         self.assertEqual(data["summary"]["domains"], 2)
+        self.assertEqual(data["lookup"]["sha256"], "0" * 64)
         self.assertEqual(data["summary"]["smartDomains"], 1)
         self.assertEqual(len(data["downloads"]), 8)
         titles = [d["title"] for d in data["downloads"]]
