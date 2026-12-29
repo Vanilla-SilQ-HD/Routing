@@ -21,6 +21,9 @@ import validate_config
 
 import build
 from routing.baseline import BaselineError
+from routing.datasets import PRESET_FILES
+from routing.explain import explain
+from routing.policy import routes
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPILER = ROOT / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
@@ -352,9 +355,76 @@ class IntegrationTests(unittest.TestCase):
             ("udp", "2.0.1.1", 51001, "vpn"),
             ("udp", "2.0.2.1", 50001, "direct"),
         ]
-        self.assert_routes(output / "blocked-services-udp.srs", cases)
+        for network, ip, port, expected in cases:
+            result = explain(output, ip=ip, network=network, port=port)
+            self.assertEqual(result["decision"].lower(), expected, (network, ip, port))
+        route = {
+            "rule_set": [{"type": "local", "format": "binary", "tag": "voice", "path": str(output / "blocked-services-udp.srs")}],
+            "rules": [{"rule_set": ["voice"], "outbound": "vpn"}],
+            "final": "direct",
+        }
+        self.assert_routes(route, cases)
 
-    def assert_routes(self, binary, cases):
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_build_probes_and_explain_agree_with_real_sing_box_on_overlaps(self):
+        self.prepare_voice()
+        direct = [
+            {"kind": kind, "domain": name, "reason": "fixture", "review_after": "2099-12-01"}
+            for kind, name in (("domain", "domain0.example"), ("ip_cidr", "1.0.0.8/32"), ("ip_cidr", "2.0.0.1/32"))
+        ]
+        self.write_config("direct-exceptions.json", {"schema_version": 1, "rules": direct})
+        self.write_config(
+            "probes.json",
+            {
+                "domains": ["domain0.example", "blocked.example"],
+                "expectations": {"domain0.example": "Direct", "blocked.example": "VPN"},
+                "ips": ["1.0.0.8", "1.1.1.2", "8.8.8.8"],
+                "ip_expectations": {"1.0.0.8": "Direct", "1.1.1.2": "VPN", "8.8.8.8": "Direct"},
+                "connections": [{"ip": "2.0.0.1", "network": "udp", "port": 50001, "expected": "VPN"}],
+            },
+        )
+        output = self.build_fixture()
+        for item in json.loads((output / "probes.json").read_bytes()):
+            target = {key: item.get(key) for key in ("ip", "domain", "network", "port")}
+            for profile, trace in item["profiles"].items():
+                result = explain(output, profile=profile, **target)
+                self.assertEqual({key: result[key] for key in trace}, trace)
+                self.assertEqual(result["decision"], item["expected"])
+
+        lite = output / "lite.json"
+        lite.write_text(
+            json.dumps({"version": 3, "rules": [{"ip_cidr": ["1.0.0.0/24", "1.1.1.2/32"]}, {"domain_suffix": ["blocked.example"]}]}),
+            encoding="utf-8",
+        )
+        build.compile_and_verify(output, COMPILER, 3, "lite")
+        for enabled in (False, True):
+            with self.subTest(lite_and_wide=enabled):
+                cases = [
+                    ("tcp", "1.1.1.2", 443, "direct" if enabled else "vpn"),
+                    ("tcp", "8.8.8.8", 443, "vpn" if enabled else "direct"),
+                    ("tcp", "1.0.0.7", 443, "vpn"),
+                    ("tcp", "1.0.0.8", 443, "direct"),
+                    ("tcp", "blocked.example", 443, "vpn"),
+                    ("tcp", "domain0.example", 443, "direct"),
+                    ("udp", "2.0.0.1", 50001, "vpn"),
+                    ("udp", "2.0.0.1", 443, "direct"),
+                ]
+                for network, target, port, expected in cases:
+                    result = explain(output, target, network=network, port=port, profile="smart", ru_direct=lite if enabled else None, wide_cidr=enabled)
+                    self.assertEqual(result["decision"].lower(), expected, target)
+                groups = routes("smart", ru_direct="lite" if enabled else None, wide_cidr=enabled)
+                route = {
+                    "rule_set": [
+                        {"type": "local", "format": "binary", "tag": tag, "path": str(output / PRESET_FILES.get(tag, "lite.srs"))}
+                        for group in groups
+                        for tag in group.tags
+                    ],
+                    "rules": [{"rule_set": list(group.tags), "outbound": group.outbound} for group in groups],
+                    "final": "direct",
+                }
+                self.assert_routes(route, cases)
+
+    def assert_routes(self, route, cases):
         # Both exits end at local SOCKS listeners. Observe the choice before any traffic can leave the host.
         listeners = {}
         outbounds = []
@@ -373,11 +443,6 @@ class IntegrationTests(unittest.TestCase):
                 inbounds.append(
                     dict(type="direct", tag=str(index), network=network, listen=address, listen_port=listen_port, override_address=ip, override_port=port)
                 )
-            route = {
-                "rule_set": [{"type": "local", "format": "binary", "tag": "voice", "path": str(binary)}],
-                "rules": [{"rule_set": ["voice"], "outbound": "vpn"}],
-                "final": "direct",
-            }
             config = self.root / "router.json"
             config.write_text(json.dumps({"log": {"level": "fatal"}, "inbounds": inbounds, "outbounds": outbounds, "route": route}), encoding="utf-8")
         process = self.enterContext(subprocess.Popen([str(COMPILER), "run", "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
