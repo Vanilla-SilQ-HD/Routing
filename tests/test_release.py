@@ -513,13 +513,13 @@ class ReleaseTests(unittest.TestCase):
             "GITHUB_REPOSITORY": github.repository,
             "GITHUB_OUTPUT": str(outputs),
         }
-        argv = ["publish", "--input", str(self.candidate), "--output", str(self.root / "next"), "--root", str(self.root)]
+        argv = ["publish", "--input", str(self.candidate), "--output", str(self.root / "next"), "--root", str(self.root), "--keep-releases", "5"]
         with patch.object(publish_release, "GitHub", return_value=github), patch.object(sys, "argv", argv), patch.dict(os.environ, environment, clear=True):
             publish_release.main()
         check = json.loads((self.root / "stable-check.json").read_bytes())
         self.assertEqual(check["tag"], github.existing["tag_name"])
         self.assertEqual(check["fingerprint"], self.metadata["fingerprint"])
-        self.assertEqual(outputs.read_text(encoding="utf-8").splitlines(), ["status=unchanged", "stable=true"])
+        self.assertEqual(outputs.read_text(encoding="utf-8").splitlines(), ["status=unchanged", f"tag={check['tag']}", "keep=5", "stable=true"])
         self.assertEqual(github.events.count("publish"), 1)
 
     def test_changed_stable_release_during_upload_rolls_back_only_the_draft(self):

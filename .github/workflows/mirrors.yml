@@ -1,0 +1,181 @@
+name: Synchronize verified release mirrors
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      monitor:
+        type: boolean
+        default: false
+      keep:
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Verify release and prepare both mirrors
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.restore.outputs.tag }}
+      manifest: ${{ steps.restore.outputs.manifest }}
+      data: ${{ steps.hashes.outputs.data }}
+      pages: ${{ steps.hashes.outputs.pages }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - id: restore
+        name: Download the stable release and verify all files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python scripts/restore_release.py restore --tag "$RELEASE_TAG"
+      - name: Download the monitoring report from this build
+        if: inputs.monitor
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: monitoring
+        continue-on-error: true
+        with:
+          name: routing-monitoring
+          path: restored
+      - name: Preserve the previous report on a manual recovery
+        if: steps.monitoring.outcome != 'success'
+        continue-on-error: true
+        run: python scripts/monitor.py --offline --output restored/monitoring.json --html restored/monitoring.html
+      - name: Prepare site and data from the same immutable release
+        id: hashes
+        run: |
+          python scripts/prepare_pages.py restored _site
+          python scripts/check_mirrors.py prepare
+      - name: Save only the verified data branch files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: routing-data-${{ github.run_attempt }}
+          path: data-branch/
+          if-no-files-found: error
+          retention-days: 2
+      - id: upload
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+          name: github-pages-${{ github.run_attempt }}
+      - name: Wait for this Pages artifact to appear in the run index
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: python scripts/check_mirrors.py indexed
+
+  data:
+    name: Verify and update the data branch
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: routing-data-${{ needs.prepare.outputs.attempt }}
+          path: data-branch
+      - name: Check every generated file before writing
+        env:
+          EXPECTED: ${{ needs.prepare.outputs.data }}
+        run: python scripts/check_mirrors.py data
+      - name: Require the verified release to still be Latest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+        run: python scripts/restore_release.py check --tag "$RELEASE_TAG" --manifest-sha256 "$MANIFEST"
+      - name: Push only if the remote data branch has not moved
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: bash scripts/publish_data.sh
+
+  pages:
+    name: Deploy and verify public Pages files
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Require the verified release to still be Latest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+        run: python scripts/restore_release.py check --tag "$RELEASE_TAG" --manifest-sha256 "$MANIFEST"
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ needs.prepare.outputs.attempt }}
+      - name: Retry the Pages deployment once
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ needs.prepare.outputs.attempt }}
+      - name: Compare public files with their verified SHA-256 digests
+        env:
+          EXPECTED: ${{ needs.prepare.outputs.pages }}
+        run: python scripts/check_mirrors.py pages
+
+  retention:
+    name: Keep Latest and five prior stable releases
+    needs: [prepare, data, pages]
+    if: inputs.keep > 0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Protect the rollback target and clean up only after both mirrors pass
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          KEEP: ${{ inputs.keep }}
+        run: python scripts/publish_release.py retention --keep "$KEEP" --apply --expected-tag "$RELEASE_TAG" --manifest-sha256 "$MANIFEST"
