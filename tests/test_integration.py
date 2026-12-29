@@ -444,25 +444,26 @@ class IntegrationTests(unittest.TestCase):
                     dict(type="direct", tag=str(index), network=network, listen=address, listen_port=listen_port, override_address=ip, override_port=port)
                 )
             config = self.root / "router.json"
-            config.write_text(json.dumps({"log": {"level": "fatal"}, "inbounds": inbounds, "outbounds": outbounds, "route": route}), encoding="utf-8")
-        process = self.enterContext(subprocess.Popen([str(COMPILER), "run", "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
-        self.addCleanup(process.kill)
-        deadline = time.monotonic() + 5
+            config.write_text(json.dumps({"log": {"level": "info"}, "inbounds": inbounds, "outbounds": outbounds, "route": route}), encoding="utf-8")
+        log = config.with_suffix(".log")
+        with ExitStack() as running:
+            stream = running.enter_context(log.open("wb"))
+            process = running.enter_context(subprocess.Popen([str(COMPILER), "run", "-c", str(config)], stdout=stream, stderr=subprocess.STDOUT))
+            running.callback(process.kill)
+            # The inbound port can already accept traffic while the rule sets are still loading.
+            deadline = time.monotonic() + 5
+            while b"sing-box started" not in log.read_bytes():
+                if process.poll() is not None or time.monotonic() > deadline:
+                    self.fail(f"sing-box did not finish starting: {log.read_text(encoding='utf-8', errors='replace')}")
+                time.sleep(0.01)
+            self.probe_routes(inbounds, cases, listeners)
+
+    def probe_routes(self, inbounds, cases, listeners):
         for inbound, (network, ip, port, expected) in zip(inbounds, cases, strict=True):
             address = ("127.0.0.1", inbound["listen_port"])
             if network == "tcp":
-                # The first TCP case also waits for sing-box to finish starting.
-                while True:
-                    try:
-                        with socket.create_connection(address, timeout=1) as client:
-                            client.sendall(b"probe")
-                        break
-                    except (ConnectionRefusedError, TimeoutError):
-                        if process.poll() is not None:
-                            self.fail(process.stderr.read())
-                        if time.monotonic() > deadline:
-                            raise
-                        time.sleep(0.02)
+                with socket.create_connection(address, timeout=1) as client:
+                    client.sendall(b"probe")
             else:
                 with socket.socket(type=socket.SOCK_DGRAM) as client:
                     client.sendto(b"probe", address)

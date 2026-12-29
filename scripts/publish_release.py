@@ -3,464 +3,81 @@
 Only GitHub Releases APIs are used. No router access or third-party actions.
 """
 
+from __future__ import annotations
+
 import argparse
-import hashlib
 import json
 import logging
 import os
 import re
-import shutil
 import sys
 import urllib.error
-import urllib.parse
-import zipfile
 from pathlib import Path
-from typing import Any, cast
 
-# Make the project root importable regardless of the current working directory,
-# so `python scripts/publish_release.py` works from any checkout location.
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from routing.awg import validate_outputs as validate_awg_outputs
-from routing.datasets import DATASET_NAMES
+from routing.candidate import verify_candidate, verify_compiler, verify_service_snapshot
+from routing.datasets import DATASET_NAMES as DATASETS
 from routing.errors import RoutingError
 from routing.github import GitHub as GitHubClient
 from routing.github import GitHubError
-from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
-from routing.networks import ServiceNetworkError, service_snapshot_age
-from routing.release import BUILD_FILES, PublishError, check_release_target, fingerprint, parse_checksums, stable_check
+from routing.github import ReleaseClient as GitHub
+from routing.net import CredentialSafeRedirect
+from routing.publisher import make_release_body, prepare_assets, publish
+from routing.release import (
+    BUILD_FILES,
+    EVIDENCE_FILES,
+    MAX_ASSET_BYTES,
+    PROJECT_TAG_PATTERNS,
+    RELEASE_FILES,
+    PublishError,
+    check_release_target,
+    fingerprint,
+    initial_baseline_allowed,
+    is_project_tag,
+    parse_checksums,
+    releases_to_prune,
+    stable_check,
+)
 from routing.util import file_sha256 as sha256
 from routing.util import json_bytes
 from scripts.logging_utils import configure_logging
 
-logger = logging.getLogger(__name__)
-
-
-DATASETS = DATASET_NAMES
-RELEASE_FILES = {name + suffix for name in DATASETS for suffix in (".srs", ".srs.sha256")}
-RELEASE_FILES |= {"manifest.json", "domain-changes.json", "release.json", "SHA256SUMS", "routing-evidence.zip", "catalog.json"}
-EVIDENCE_FILES = [name + ".json" for name in DATASETS]
-EVIDENCE_FILES += [
-    "excluded.json",
-    "probes.json",
-    "domain-changes.json",
-    "manual-rules.json",
-    "report.html",
-    "status.json",
-    "updated.json",
-    "presets.user.json",
+__all__ = [
+    "BUILD_FILES",
+    "DATASETS",
+    "EVIDENCE_FILES",
+    "MAX_ASSET_BYTES",
+    "PROJECT_TAG_PATTERNS",
+    "RELEASE_FILES",
+    "CredentialSafeRedirect",
+    "GitHub",
+    "GitHubClient",
+    "GitHubError",
+    "PublishError",
+    "RoutingError",
+    "check_release_target",
+    "fingerprint",
+    "initial_baseline_allowed",
+    "is_project_tag",
+    "json_bytes",
+    "main",
+    "make_release_body",
+    "parse_checksums",
+    "prepare_assets",
+    "prune_orphan_tags_main",
+    "publish",
+    "releases_to_prune",
+    "retention_main",
+    "sha256",
+    "stable_check",
+    "verify_candidate",
+    "verify_compiler",
+    "verify_service_snapshot",
 ]
-MAX_ASSET_BYTES = 128 * 1024 * 1024
 
-# Only tags produced by this project's release automation may be deleted.
-PROJECT_TAG_PATTERNS = (
-    re.compile(r"v\d{4}\.\d{2}\.\d{2}-\d+-\d+\Z"),
-    re.compile(r"rules-\d+-\d+\Z"),
-    re.compile(r"candidate-\d{4}\.\d{2}\.\d{2}-\d+-\d+\Z"),
-)
-
-
-def is_project_tag(tag: str) -> bool:
-    return any(pattern.fullmatch(tag) for pattern in PROJECT_TAG_PATTERNS)
-
-
-def initial_baseline_allowed(latest_release: dict[str, Any] | None, reset_baseline: bool, event: str) -> bool:
-    if reset_baseline and event != "workflow_dispatch":
-        raise PublishError("Baseline reset requires an explicit manual workflow run")
-    return latest_release is None or reset_baseline
-
-
-def verify_compiler(compiler: Any, lock: dict[str, Any]) -> None:
-    if (
-        not isinstance(compiler, dict)
-        or compiler.get("version") != "sing-box version " + lock["sing_box_version"]
-        or compiler.get("source_format_version") != lock["source_format_version"]
-        or compiler.get("roundtrip") != "passed"
-        or compiler.get("sing_box_check") != "passed"
-        or compiler.get("network_service_started") is not False
-    ):
-        raise PublishError("Compiler validation is missing or failed")
-
-
-def verify_service_snapshot(service: dict[str, Any], built_at: str, max_stale_hours: float) -> None:
-    validation = service.get("validation")
-    if not isinstance(validation, dict) or validation.get("warnings") != []:
-        raise PublishError("Service snapshot validation is missing or has unresolved warnings")
-    baseline = validation.get("baseline")
-    errors = validation.get("fetch_errors", {})
-    if baseline in {"first-service-build", "previous-service-build"} and errors == {}:
-        return
-    age = validation.get("stale_hours")
-    if (
-        baseline != "previous-service-data-stale"
-        or not isinstance(errors, dict)
-        or not errors
-        or not isinstance(age, int | float)
-        or isinstance(age, bool)
-        or not 0 <= age <= max_stale_hours
-    ):
-        raise PublishError("Invalid service baseline or incomplete fallback evidence")
-    # The snapshot may have expired between compilation and publication.
-    try:
-        service_snapshot_age(validation.get("restored_from_built_at"), built_at, max_stale_hours)
-    except ServiceNetworkError as exc:
-        raise PublishError(str(exc)) from exc
-
-
-def verify_candidate(directory: Path, root: Path, commit: str, *, allow_initial_baseline: bool = False, allow_offline: bool = False) -> dict[str, Any]:
-    if {p.name for p in directory.iterdir()} != BUILD_FILES | {"SHA256SUMS"}:
-        raise PublishError("Unexpected build artifact inventory")
-    for path in directory.iterdir():
-        if path.is_symlink() or not path.is_file():
-            raise PublishError("Only regular files may be published")
-    checksums = parse_checksums((directory / "SHA256SUMS").read_text(encoding="utf-8"), BUILD_FILES)
-    for name, expected in checksums.items():
-        if sha256(directory / name) != expected:
-            raise PublishError(f"Build checksum mismatch: {name}")
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["schema_version"] != 1 or (manifest["offline_replay"] is not False and not allow_offline):
-        raise PublishError("Release must be a fresh online build with a supported manifest")
-    if manifest["environment"]["github_commit"] != commit:
-        raise PublishError("Artifact was built from a different commit")
-    try:
-        validate_awg_outputs(directory, repository=manifest["environment"]["repository"])
-    except (ValueError, KeyError) as exc:
-        raise PublishError(f"Invalid AWG catalog or presets: {exc}") from exc
-    from routing.recipe import recipe_hashes
-
-    if manifest["configuration_sha256"] != recipe_hashes(root):
-        raise PublishError("Artifact recipe does not match this checkout")
-    lock = json.loads((root / "config/tools-lock.json").read_text(encoding="utf-8"))
-    verify_compiler(manifest["compiler"], lock)
-    scope = manifest["scope"]
-    expected_scope = {
-        "domains_only": False,
-        "personal_rules_included": False,
-        "router_access": False,
-        "broad_ai_category_included": False,
-        "ru_direct_category_included": False,
-        "ip_rules_included": True,
-        "registry_ip_rules_included": True,
-        "direct_exceptions_included": True,
-        "dns_configuration_included": False,
-    }
-    if scope != expected_scope:
-        raise PublishError("Unexpected routing scope")
-    output = manifest["output"]
-    expected_output = BUILD_FILES - {"manifest.json", "report.html"}
-    if set(output["files"]) != expected_output:
-        raise PublishError("Unexpected manifest output inventory")
-    if any(output["files"][name] != checksums[name] for name in expected_output):
-        raise PublishError("Manifest hashes do not match the candidate")
-    if output["srs_bytes"] != (directory / "blocked-domains.srs").stat().st_size or output["total_conditions"] < 1:
-        raise PublishError("Unexpected binary size or empty rule-set")
-    service = manifest.get("service_networks")
-    if not isinstance(service, dict) or not isinstance(service.get("sources"), list) or not service["sources"]:
-        raise PublishError("Service network sources are missing")
-    service_output = service.get("output", {})
-    positive_counts = ("total_prefixes", "ipv4_prefixes", "ipv6_prefixes", "ipv4_addresses", "ipv6_addresses", "srs_bytes")
-    if (
-        not isinstance(service_output, dict)
-        or any(type(service_output.get(key)) is not int or service_output[key] < 1 for key in positive_counts)
-        or service_output["total_prefixes"] != service_output["ipv4_prefixes"] + service_output["ipv6_prefixes"]
-        or service_output["srs_bytes"] != (directory / "blocked-services-ip.srs").stat().st_size
-    ):
-        raise PublishError("Unexpected service network counts or binary size")
-    udp = manifest.get("service_udp")
-    if not isinstance(udp, dict):
-        raise PublishError("UDP service snapshot is missing")
-    policy = json.loads((root / "config/policy.json").read_text(encoding="utf-8"))
-    for snapshot in (service, udp):
-        verify_compiler(snapshot.get("compiler"), lock)
-        verify_service_snapshot(snapshot, manifest["built_at"], policy["validation"]["max_service_stale_hours"])
-    registry = manifest.get("registry_ip")
-    if not isinstance(registry, dict):
-        raise PublishError("Registry IP evidence is missing")
-    registry_output = registry.get("output", {})
-    if (
-        any(type(registry_output.get(key)) is not int for key in ("total_prefixes", "ipv4_prefixes", "ipv6_prefixes", "srs_bytes"))
-        or registry_output["total_prefixes"] < 1
-        or registry_output["total_prefixes"] != registry_output["ipv4_prefixes"] + registry_output["ipv6_prefixes"]
-        or len(registry_output.get("prefixes", [])) != registry_output["total_prefixes"]
-        or registry_output["srs_bytes"] != (directory / "blocked-registry-ip.srs").stat().st_size
-    ):
-        raise PublishError("Unexpected registry IP counts or binary size")
-    verify_compiler(registry.get("compiler"), lock)
-    if (
-        registry.get("validation", {}).get("baseline") not in {"first-registry-build", "previous-registry-build"}
-        or registry["validation"].get("warnings") != []
-    ):
-        raise PublishError("Registry IP has an unknown baseline or unresolved validation warnings")
-    registry_cidr = manifest.get("registry_cidr")
-    if not isinstance(registry_cidr, dict):
-        raise PublishError("Registry CIDR evidence is missing")
-    cidr_output = registry_cidr.get("output", {})
-    if (
-        any(type(cidr_output.get(key)) is not int for key in ("total_prefixes", "ipv4_prefixes", "ipv6_prefixes", "srs_bytes"))
-        or cidr_output["total_prefixes"] < 1
-        or cidr_output["total_prefixes"] != cidr_output["ipv4_prefixes"] + cidr_output["ipv6_prefixes"]
-        or len(cidr_output.get("prefixes", [])) != cidr_output["total_prefixes"]
-        or cidr_output["srs_bytes"] != (directory / "blocked-registry-ip-cidr.srs").stat().st_size
-    ):
-        raise PublishError("Unexpected registry CIDR counts or binary size")
-    verify_compiler(registry_cidr.get("compiler"), lock)
-    if (
-        registry_cidr.get("validation", {}).get("baseline") not in {"first-registry-build", "previous-registry-build"}
-        or registry_cidr["validation"].get("warnings") != []
-    ):
-        raise PublishError("Registry CIDR has an unknown baseline or unresolved validation warnings")
-    registry_config = json.loads((root / "config/registry-ip-sources.json").read_text(encoding="utf-8"))
-    expected_source_ids = {source["id"] for source in registry_config["sources"]}
-    exact_source_ids = {source.get("id") for source in registry.get("sources", [])}
-    cidr_source_ids = {source.get("id") for source in registry_cidr.get("sources", [])}
-    if not expected_source_ids.issubset(exact_source_ids) or cidr_source_ids != expected_source_ids:
-        raise PublishError("Registry IP source provenance is incomplete")
-    core = manifest.get("core")
-    if (
-        not isinstance(core, dict)
-        or type(core.get("output", {}).get("total_conditions")) is not int
-        or core["output"]["total_conditions"] < 1
-        or core["output"].get("srs_bytes") != (directory / "blocked-domains-core.srs").stat().st_size
-    ):
-        raise PublishError("Unexpected compact domain output")
-    verify_compiler(core.get("compiler"), lock)
-    smart = manifest.get("smart")
-    if (
-        not isinstance(smart, dict)
-        or type(smart.get("output", {}).get("total_conditions")) is not int
-        or smart["output"]["total_conditions"] < core["output"]["total_conditions"]
-        or smart["output"].get("srs_bytes") != (directory / "blocked-domains-smart.srs").stat().st_size
-    ):
-        raise PublishError("Unexpected smart domain output")
-    verify_compiler(smart.get("compiler"), lock)
-    direct = manifest.get("direct_exceptions")
-    if (
-        not isinstance(direct, dict)
-        or type(direct.get("output", {}).get("total_conditions")) is not int
-        or direct["output"]["total_conditions"] < 0
-        or direct["output"].get("srs_bytes") != (directory / "routing-direct-exceptions.srs").stat().st_size
-    ):
-        raise PublishError("Unexpected Direct exception output")
-    verify_compiler(direct.get("compiler"), lock)
-    validation = manifest["validation"]
-    if validation["baseline"] == "first-build":
-        expected_warnings = ["First build has no previous published version to compare."]
-        if not allow_initial_baseline or validation["warnings"] != expected_warnings:
-            raise PublishError("Initial baseline requires a first release or an explicit manual reset")
-    elif validation["baseline"] == "large-change-candidate":
-        review_prefixes = ("Large coverage growth staged for review:", "Covered source drop staged for review:")
-        if not any(str(w).startswith(review_prefixes) for w in validation["warnings"]):
-            raise PublishError("Large-change candidate is missing its review warning")
-    elif validation["baseline"] != "previous-successful-or-approved-manifest":
-        raise PublishError("Build has an unknown baseline or unresolved validation warnings")
-    else:
-        # Overdue Direct-exception reviews are advisory on scheduled builds; any other
-        # warning still blocks publication.
-        blocking = [w for w in validation["warnings"] if not str(w).startswith("Direct exception review is overdue")]
-        if blocking:
-            raise PublishError("Build has unresolved validation warnings: " + "; ".join(map(str, blocking)))
-    return cast(dict[str, Any], manifest)
-
-
-def prepare_assets(
-    candidate: Path, destination: Path, manifest: dict[str, Any], repository: str, run_id: str, attempt: str, previous_release_tag: str | None = None
-) -> dict[str, Any]:
-    destination.mkdir(parents=True, exist_ok=False)
-    for name in ("manifest.json", "domain-changes.json", "catalog.json"):
-        shutil.copyfile(candidate / name, destination / name)
-    for name in DATASETS:
-        shutil.copyfile(candidate / (name + ".srs"), destination / (name + ".srs"))
-        digest = manifest["output"]["files"][name + ".srs"]
-        (destination / (name + ".srs.sha256")).write_bytes(f"{digest}  {name}.srs\n".encode("ascii"))
-    with zipfile.ZipFile(destination / "routing-evidence.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name in EVIDENCE_FILES:
-            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o600 << 16
-            archive.writestr(info, (candidate / name).read_bytes())
-    digest = manifest["output"]["files"]["blocked-domains.srs"]
-    metadata = {
-        "schema_version": 1,
-        "fingerprint": fingerprint(manifest),
-        "srs_sha256": digest,
-        "previous_release_tag": previous_release_tag,
-        "service_srs_sha256": manifest["output"]["files"]["blocked-services-ip.srs"],
-        "dataset_srs_sha256": {name: manifest["output"]["files"][name + ".srs"] for name in DATASETS},
-        "github_commit": manifest["environment"]["github_commit"],
-        "built_at": manifest["built_at"],
-        "run_url": f"https://github.com/{repository}/actions/runs/{run_id}/attempts/{attempt}",
-    }
-    (destination / "release.json").write_bytes(json_bytes(metadata))
-    lines = [f"{sha256(path)}  {path.name}\n" for path in sorted(destination.iterdir())]
-    (destination / "SHA256SUMS").write_bytes("".join(lines).encode("ascii"))
-    return metadata
-
-
-class GitHub(GitHubClient):
-    def api(self, method: str, url: str, data: bytes | None = None, binary: bool = False, limit: int = MAX_ASSET_BYTES) -> Any:
-        try:
-            return super().request(method, url, data, limit=limit, binary=binary)
-        except GitHubError as exc:
-            raise PublishError(str(exc)) from exc
-
-    def list_all_releases(self) -> list[dict[str, Any]]:
-        releases = []
-        page = 1
-        while True:
-            batch = self.api("GET", self.base + f"/releases?per_page=100&page={page}")
-            if not isinstance(batch, list):
-                raise PublishError("Unexpected releases listing response")
-            releases.extend(batch)
-            if len(batch) < 100:
-                return releases
-            page += 1
-
-    def delete_release(self, release_id: int, tag: str | None = None) -> bool:
-        self.api("DELETE", self.base + f"/releases/{int(release_id)}")
-        if tag:
-            self.delete_tag(tag)
-        return True
-
-    def delete_tag(self, tag: str) -> bool:
-        """Delete a project-owned git tag ref. Foreign tags are never touched."""
-        if not is_project_tag(tag):
-            raise PublishError(f"Refusing to delete a non-project tag: {tag}")
-        self.api("DELETE", self.base + "/git/refs/tags/" + urllib.parse.quote(tag, safe=""))
-        return True
-
-    def list_tags(self) -> list[str]:
-        tags: list[str] = []
-        page = 1
-        while True:
-            batch = self.api("GET", self.base + f"/tags?per_page=100&page={page}")
-            if not isinstance(batch, list):
-                raise PublishError("Unexpected tags listing response")
-            tags.extend(str(item["name"]) for item in batch)
-            if len(batch) < 100:
-                return tags
-            page += 1
-
-    def create_draft(self, tag: str, commit: str, title: str, body: str, prerelease: bool = False) -> Any:
-        return self.api(
-            "POST",
-            self.base + "/releases",
-            json_bytes(
-                {
-                    "tag_name": tag,
-                    "target_commitish": commit,
-                    "name": title,
-                    "body": body,
-                    "draft": True,
-                    "prerelease": prerelease,
-                    "make_latest": "false",
-                }
-            ),
-        )
-
-    def upload(self, release_id: int, path: Path) -> Any:
-        if path.stat().st_size > MAX_ASSET_BYTES:
-            raise PublishError("Release asset exceeds size limit")
-        url = f"https://uploads.github.com/repos/{self.repository}/releases/{int(release_id)}/assets?"
-        url += urllib.parse.urlencode({"name": path.name})
-        # The API rejects its own x-www-form-urlencoded default; typed files are served as octet-stream.
-        headers = {**self.headers(url), "Content-Type": "application/octet-stream" if path.suffix else "text/plain; charset=utf-8"}
-        request = urllib.request.Request(url, data=path.read_bytes(), headers=headers, method="POST")
-        try:
-            with self.opener.open(request, timeout=120) as response:
-                return json.loads(response.read())
-        except urllib.error.HTTPError as exc:
-            raise PublishError(f"Upload of {path.name} failed: HTTP {exc.code} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
-
-    def download(self, asset: dict[str, Any], limit: int = MAX_ASSET_BYTES) -> bytes:
-        return cast(bytes, self.api("GET", self.base + f"/releases/assets/{int(asset['id'])}", binary=True, limit=limit))
-
-    def publish(self, release_id: int, prerelease: bool = False) -> Any:
-        return self.api(
-            "PATCH",
-            self.base + f"/releases/{int(release_id)}",
-            json_bytes({"draft": False, "prerelease": prerelease, "make_latest": "false" if prerelease else "true"}),
-        )
-
-
-def make_release_body(manifest: dict[str, Any], metadata: dict[str, Any], repository: str, tag: str) -> str:
-    changes = manifest["domain_diff"]
-    repo_url = f"https://github.com/{repository}"
-    assets_url = f"{repo_url}/releases/download/{tag}/"
-    return (
-        "Наборы правил для sing-box и AWG Manager. Для DNS используйте только доменный набор.\n\n"
-        f"Изменение покрытия доменов **+{changes['effective_added']:,} / −{changes['effective_removed']:,}**.\n\n"
-        f"[Подключение]({repo_url}/blob/main/docs/USER_GUIDE.md) · [Каталог]({assets_url}catalog.json)\n\n"
-        f"[Изменения]({assets_url}domain-changes.json) · [Манифест]({assets_url}manifest.json) · "
-        f"[SHA-256]({assets_url}SHA256SUMS) · [Сборка]({metadata['run_url']})\n"
-    )
-
-
-def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], github: Any, tag: str) -> dict[str, Any]:
-    if {p.name for p in assets.iterdir()} != RELEASE_FILES:
-        raise PublishError("Unexpected release inventory")
-    is_candidate = manifest["validation"]["baseline"] == "large-change-candidate"
-    latest = github.latest()
-    if "baseline_release" in manifest["validation"]:
-        check_release_target(manifest["validation"], latest)
-    if latest:
-        inventory = {a["name"]: a for a in latest["assets"]}
-        if "release.json" in inventory:
-            previous = json.loads(github.download(inventory["release.json"], limit=1024 * 1024))
-            if previous.get("fingerprint") == metadata["fingerprint"]:
-                if set(inventory) != RELEASE_FILES or len(latest["assets"]) != len(RELEASE_FILES):
-                    raise PublishError("Unchanged release has an incomplete asset inventory")
-                # The fingerprint already covers every dataset hash; only the smoke-tested
-                # primary binary is re-downloaded, keeping publication inside the API limit.
-                for name in ("blocked-domains", "blocked-services-ip"):
-                    expected_hash = metadata["dataset_srs_sha256"][name]
-                    if previous.get("dataset_srs_sha256", {}).get(name) != expected_hash:
-                        raise PublishError("Unchanged release has inconsistent binary metadata")
-                    binary = github.download(inventory[name + ".srs"])
-                    checksum = github.download(inventory[name + ".srs.sha256"], limit=1024)
-                    if hashlib.sha256(binary).hexdigest() != expected_hash or checksum != (assets / (name + ".srs.sha256")).read_bytes():
-                        raise PublishError(f"Unchanged release failed binary integrity verification: {name}")
-                # Candidates still need review and an explicit reset must replace the old baseline.
-                if not is_candidate and manifest["validation"]["baseline"] != "first-build":
-                    return {"status": "unchanged", "release_url": latest["html_url"], "tag": latest["tag_name"]}
-    body = make_release_body(manifest, metadata, github.repository, tag)
-    if is_candidate:
-        body = "> **Candidate pre-release.** Проверьте изменение покрытия и запустите `promote_candidate`.\n\n" + body
-    release = github.create_draft(
-        tag,
-        manifest["environment"]["github_commit"],
-        ("Routing candidate · " if is_candidate else "Routing · ") + manifest["built_at"],
-        body,
-        prerelease=is_candidate,
-    )
-    if release.get("draft") is not True:
-        raise PublishError("GitHub did not create a draft; refusing asset upload")
-    try:
-        for path in sorted(assets.iterdir()):
-            asset = github.upload(release["id"], path)
-            if asset["state"] != "uploaded" or asset["size"] != path.stat().st_size or asset["name"] != path.name:
-                raise PublishError(f"Incomplete asset upload: {path.name}")
-            digest = sha256(path)
-            if asset.get("digest") and asset["digest"] != "sha256:" + digest:
-                raise PublishError(f"GitHub asset digest mismatch: {path.name}")
-            # Verify actual stored bytes, even when GitHub does not return a digest.
-            if hashlib.sha256(github.download(asset)).hexdigest() != digest:
-                raise PublishError(f"Downloaded draft asset differs: {path.name}")
-        if "baseline_release" in manifest["validation"]:
-            check_release_target(manifest["validation"], github.latest())
-    except Exception:
-        # Roll back the unpublished draft so a failed upload leaves no partial release.
-        # Publish errors are excluded: after a successful publish the release is no
-        # longer a draft and must never be deleted by the rollback path.
-        try:
-            github.delete_release(release["id"])
-        except Exception as cleanup_error:
-            logger.warning("Draft rollback failed for release %s: %s", release["id"], cleanup_error)
-        raise
-    published = github.publish(release["id"], prerelease=is_candidate)
-    if published["draft"] or published["prerelease"] != is_candidate:
-        raise PublishError("Release was not published in the expected stable/candidate state")
-    return {"status": "candidate" if is_candidate else "published", "release_url": published["html_url"], "tag": published["tag_name"]}
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
@@ -521,12 +138,6 @@ def main() -> None:
             stream.write(f"Release **{result['status']}**: [{result['tag']}]({result['release_url']})\n\n")
             stream.write(f"SRS SHA-256: `{metadata['srs_sha256']}`\n")
             stream.write(f"Service IP SRS SHA-256: `{metadata['service_srs_sha256']}`\n")
-
-
-def releases_to_prune(releases: list[dict[str, Any]], latest_id: int | None, keep: int) -> list[dict[str, Any]]:
-    candidates = [r for r in releases if not r.get("draft") and r["id"] != latest_id]
-    candidates.sort(key=lambda r: r.get("published_at") or "", reverse=True)
-    return candidates[keep:]
 
 
 def retention_main() -> None:

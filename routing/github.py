@@ -6,10 +6,13 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any, cast
 
 from .errors import RoutingError
 from .net import CredentialSafeRedirect
+from .release import MAX_ASSET_BYTES, PublishError, is_project_tag
+from .util import json_bytes
 
 
 class GitHubError(RoutingError):
@@ -121,3 +124,93 @@ class GitHub:
         if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
             raise GitHubError("Latest must be a published stable release")
         return release
+
+
+class ReleaseClient(GitHub):
+    """Publish verified drafts and manage only the project’s own releases."""
+
+    def api(self, method: str, url: str, data: bytes | None = None, binary: bool = False, limit: int = MAX_ASSET_BYTES) -> Any:
+        try:
+            return super().request(method, url, data, limit=limit, binary=binary)
+        except GitHubError as exc:
+            raise PublishError(str(exc)) from exc
+
+    def list_all_releases(self) -> list[dict[str, Any]]:
+        releases = []
+        page = 1
+        while True:
+            batch = self.api("GET", self.base + f"/releases?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                raise PublishError("Unexpected releases listing response")
+            releases.extend(batch)
+            if len(batch) < 100:
+                return releases
+            page += 1
+
+    def delete_release(self, release_id: int, tag: str | None = None) -> bool:
+        if tag is not None and not is_project_tag(tag):
+            raise PublishError(f"Refusing to delete a non-project release: {tag}")
+        self.api("DELETE", self.base + f"/releases/{int(release_id)}")
+        if tag:
+            self.delete_tag(tag)
+        return True
+
+    def delete_tag(self, tag: str) -> bool:
+        """Delete a project-owned git tag ref. Foreign tags are never touched."""
+        if not is_project_tag(tag):
+            raise PublishError(f"Refusing to delete a non-project tag: {tag}")
+        self.api("DELETE", self.base + "/git/refs/tags/" + urllib.parse.quote(tag, safe=""))
+        return True
+
+    def list_tags(self) -> list[str]:
+        tags: list[str] = []
+        page = 1
+        while True:
+            batch = self.api("GET", self.base + f"/tags?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                raise PublishError("Unexpected tags listing response")
+            tags.extend(str(item["name"]) for item in batch)
+            if len(batch) < 100:
+                return tags
+            page += 1
+
+    def create_draft(self, tag: str, commit: str, title: str, body: str, prerelease: bool = False) -> Any:
+        return self.api(
+            "POST",
+            self.base + "/releases",
+            json_bytes(
+                {
+                    "tag_name": tag,
+                    "target_commitish": commit,
+                    "name": title,
+                    "body": body,
+                    "draft": True,
+                    "prerelease": prerelease,
+                    "make_latest": "false",
+                }
+            ),
+        )
+
+    def upload(self, release_id: int, path: Path) -> Any:
+        if path.stat().st_size > MAX_ASSET_BYTES:
+            raise PublishError("Release asset exceeds size limit")
+        url = f"https://uploads.github.com/repos/{self.repository}/releases/{int(release_id)}/assets?"
+        url += urllib.parse.urlencode({"name": path.name})
+        # The API rejects its own x-www-form-urlencoded default; typed files are served as octet-stream.
+        headers = {**self.headers(url), "Content-Type": "application/octet-stream" if path.suffix else "text/plain; charset=utf-8"}
+        request = urllib.request.Request(url, data=path.read_bytes(), headers=headers, method="POST")
+        try:
+            with self.opener.open(request, timeout=120) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            raise PublishError(f"Upload of {path.name} failed: HTTP {exc.code} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
+
+    def download(self, asset: dict[str, Any], limit: int = MAX_ASSET_BYTES) -> bytes:
+        return cast(bytes, self.api("GET", self.base + f"/releases/assets/{int(asset['id'])}", binary=True, limit=limit))
+
+    def publish(self, release_id: int, prerelease: bool = False) -> Any:
+        return self.api(
+            "PATCH",
+            self.base + f"/releases/{int(release_id)}",
+            json_bytes({"draft": False, "prerelease": prerelease, "make_latest": "false" if prerelease else "true"}),
+        )
