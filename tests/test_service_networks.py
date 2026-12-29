@@ -98,6 +98,32 @@ class ServiceNetworkTests(unittest.TestCase):
         networks, stats = parse_networks(self.input, discord)
         self.assertEqual(len(networks), len(cidrs))
         self.assertEqual(stats["protocols"], ["udp"])
+        self.assertEqual(stats["rules"], [{"network": "udp", "ip_cidr": cidrs, "port_range": ["50000:50099"]}])
+
+    def test_udp_rule_rejects_missing_or_unsupported_conditions(self):
+        source = self.config["protocols"]["sources"][0]
+        rule = {"network": ["udp"], "ip_cidr": [f"66.22.{n}.192/26" for n in range(12)]}
+        for value in (None, [], [""], [50000], ["50000:"], ["50099:50000"], ["0:50099"], ["50000:65536"]):
+            with self.subTest(value=value), self.assertRaises(ServiceNetworkError):
+                entry = rule if value is None else dict(rule, port_range=value)
+                self.input.write_text(json.dumps({"rules": [entry]}), encoding="utf-8")
+                parse_networks(self.input, source)
+        valid = dict(rule, port_range=["50000:50099"])
+        for invalid in (dict(valid, ip_cidr=[]), dict(valid, invert=True)):
+            with self.subTest(invalid=invalid), self.assertRaises(ServiceNetworkError):
+                self.input.write_text(json.dumps({"rules": [valid, invalid]}), encoding="utf-8")
+                parse_networks(self.input, source)
+
+    def test_udp_roundtrip_rejects_changed_ports_or_networks(self):
+        rule = {"network": "udp", "ip_cidr": ["2.0.0.0/24"], "port_range": ["50000:50099"]}
+        for changed in (dict(rule, port_range="50000:50100"), dict(rule, ip_cidr="2.0.0.0/23")):
+            with (
+                self.subTest(changed=changed),
+                patch.object(build.subprocess, "run"),
+                patch.object(build, "read_json", side_effect=[{"rules": [rule]}, {"rules": [changed]}]),
+                self.assertRaisesRegex(build.BuildError, "changed the routing conditions"),
+            ):
+                build.compile_and_verify(self.input.parent, Path("sing-box"), 3, "blocked-services-udp")
 
     def test_every_invalid_or_nonpublic_line_stops_the_whole_source(self):
         for line in [
@@ -189,10 +215,16 @@ class ServiceNetworkTests(unittest.TestCase):
         _, normal = prepare_udp_sources({"discord-voice": (self.input, {})}, {**discord, "sources": []}, self.config["validation"], None, {})
         self.assertEqual(normal, {"baseline": "first-service-build", "warnings": [], "fetch_errors": {}})
         prefixes = [f"66.22.{n}.192/26" for n in range(12)]
-        previous = {"service_udp": {"sources": [dict(normal, id=source["id"], url=source["url"], prefixes=prefixes)]}}
+        rules = [{"network": "udp", "ip_cidr": prefixes, "port_range": ["50000:50099"]}]
+        snapshot = dict(normal, id=source["id"], url=source["url"], prefixes=prefixes, rules=rules)
+        previous = {"service_udp": {"sources": [snapshot]}}
         stats, validation = prepare_udp_sources({}, discord, self.config["validation"], previous, {source["id"]: "timeout"})
         self.assertEqual(stats[0]["prefixes"], prefixes)
+        self.assertEqual(stats[0]["rules"], rules)
         self.assertEqual(validation["fetch_errors"], {source["id"]: "timeout"})
+        del snapshot["rules"]
+        with self.assertRaises(ServiceNetworkError):
+            prepare_udp_sources({}, discord, self.config["validation"], previous, {source["id"]: "timeout"})
         with self.assertRaisesRegex(ServiceNetworkError, "unavailable"):
             prepare_udp_sources({}, discord, self.config["validation"], None, {})
 

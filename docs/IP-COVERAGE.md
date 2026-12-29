@@ -3,7 +3,7 @@
 | Файл | Покрытие |
 | --- | --- |
 | `blocked-services-ip.srs` | Проверенные сети Telegram |
-| `blocked-services-udp.srs` | Сети сервисов для UDP, сейчас голос Discord |
+| `blocked-services-udp.srs` | Discord Voice, только UDP на порты назначения 50000–50099 в сетях из списка |
 | `blocked-registry-ip.srs` | Точные публичные `/32` и `/128`, а также отдельные сети Telegram |
 | `blocked-registry-ip-cidr.srs` | Исходные широкие CIDR для отдельного подключения |
 
