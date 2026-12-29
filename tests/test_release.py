@@ -34,6 +34,7 @@ from publish_release import (
 )
 
 from build import validate_previous
+from routing.awg import make_catalog, make_presets, release_base
 from routing.github import GitHubError
 from routing.release import release_identity
 
@@ -130,6 +131,9 @@ class ReleaseTests(unittest.TestCase):
             path.write_bytes(data)
         for name in BUILD_FILES - {"manifest.json"}:
             (self.candidate / name).write_bytes(b"fixture " + name.encode())
+        base = release_base("owner/Routing")
+        (self.candidate / "catalog.json").write_bytes(json_bytes(make_catalog(base, "2026-11-06T12:00:00Z")))
+        (self.candidate / "presets.user.json").write_bytes(json_bytes(make_presets(base)))
         compiler = {
             "version": "sing-box version 1.14.4",
             "source_format_version": 3,
@@ -141,7 +145,7 @@ class ReleaseTests(unittest.TestCase):
             "schema_version": 1,
             "built_at": "2026-11-06T12:00:00Z",
             "offline_replay": False,
-            "environment": {"github_commit": self.commit},
+            "environment": {"github_commit": self.commit, "repository": "owner/Routing"},
             "configuration_sha256": {name: sha256(self.root / name) for name in recipe_files},
             "compiler": dict(compiler),
             "sources": [],
@@ -268,6 +272,17 @@ class ReleaseTests(unittest.TestCase):
     def test_missing_service_binary_fails_before_publication(self):
         (self.candidate / "blocked-services-ip.srs").unlink()
         with self.assertRaisesRegex(PublishError, "artifact inventory"):
+            verify_candidate(self.candidate, self.root, self.commit)
+
+    def test_publisher_rejects_rehashed_presets_that_send_exceptions_to_vpn(self):
+        path = self.candidate / "presets.user.json"
+        presets = json.loads(path.read_bytes())
+        direct = next(p for p in presets["presets"] if p["id"] == "routing-direct-exceptions")
+        direct["engines"]["singbox"]["action"] = "tunnel"
+        path.write_bytes(json_bytes(presets))
+        self.manifest["output"]["files"][path.name] = sha256(path)
+        self.write_manifest()
+        with self.assertRaisesRegex(PublishError, "Invalid AWG"):
             verify_candidate(self.candidate, self.root, self.commit)
 
     def test_first_service_artifact_keeps_existing_domain_baseline(self):

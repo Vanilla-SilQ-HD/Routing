@@ -22,12 +22,13 @@ from typing import Any, cast
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from routing.awg import validate_outputs as validate_awg_outputs
 from routing.datasets import DATASET_NAMES
 from routing.github import GitHub as GitHubClient
 from routing.github import GitHubError
 from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
 from routing.networks import ServiceNetworkError, service_snapshot_age
-from routing.release import PublishError, check_release_target, fingerprint, parse_checksums, stable_check
+from routing.release import BUILD_FILES, PublishError, check_release_target, fingerprint, parse_checksums, stable_check
 from routing.util import file_sha256 as sha256
 from routing.util import json_bytes
 
@@ -42,19 +43,6 @@ logger = logging.getLogger(__name__)
 
 
 DATASETS = DATASET_NAMES
-BUILD_FILES = {name + suffix for name in DATASETS for suffix in (".srs", ".json", ".txt")}
-BUILD_FILES |= {
-    "manifest.json",
-    "excluded.json",
-    "probes.json",
-    "domain-changes.json",
-    "manual-rules.json",
-    "report.html",
-    "status.json",
-    "updated.json",
-    "catalog.json",
-    "presets.user.json",
-}
 RELEASE_FILES = {name + suffix for name in DATASETS for suffix in (".srs", ".srs.sha256")}
 RELEASE_FILES |= {"manifest.json", "domain-changes.json", "release.json", "SHA256SUMS", "routing-evidence.zip", "catalog.json"}
 EVIDENCE_FILES = [name + ".json" for name in DATASETS]
@@ -140,6 +128,10 @@ def verify_candidate(directory: Path, root: Path, commit: str, *, allow_initial_
         raise PublishError("Release must be a fresh online build with a supported manifest")
     if manifest["environment"]["github_commit"] != commit:
         raise PublishError("Artifact was built from a different commit")
+    try:
+        validate_awg_outputs(directory, repository=manifest["environment"]["repository"])
+    except (ValueError, KeyError) as exc:
+        raise PublishError(f"Invalid AWG catalog or presets: {exc}") from exc
     from routing.recipe import recipe_hashes
 
     if manifest["configuration_sha256"] != recipe_hashes(root):
@@ -501,6 +493,8 @@ def main() -> None:
     latest = None if args.dry_run else github.latest()
     allow_initial = initial_baseline_allowed(latest, os.environ.get("RESET_BASELINE", "false").lower() == "true", os.environ["GITHUB_EVENT_NAME"])
     manifest = verify_candidate(candidate, Path(args.root).resolve(), commit, allow_initial_baseline=allow_initial, allow_offline=args.dry_run)
+    if manifest["environment"]["repository"] != repository:
+        raise PublishError("Artifact was built for a different repository")
     if args.dry_run:
         logger.info(json.dumps({"status": "dry-run", "validated": True, "domains": manifest["output"]["total_conditions"]}))
         return

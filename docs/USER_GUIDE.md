@@ -11,18 +11,21 @@
 ## AWG Manager
 
 1. Импортируйте нужный VPN-профиль и назначьте ему своё подключение. Если `presets.user.json` уже есть в каталоге данных, объедините массивы `presets`. [Каталог](https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/catalog.json) · [Пресеты](https://vanilla-silq-hd.github.io/Routing/presets.user.json)
-2. Добавьте отдельный Remote Rule Set `routing-direct-exceptions` формата Binary с обновлением через `6h`. [SRS с исключениями](https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/routing-direct-exceptions.srs)
-3. Примените порядок правил из таблицы. Для Discord Voice используйте отдельное правило. Протокол и порты уже заданы в SRS.
+2. Импортируйте **Routing · Direct-исключения** и поместите его перед доменным VPN-правилом. Если `routing-direct-exceptions` уже подключён вручную, оставьте одно правило. [SRS с исключениями](https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/routing-direct-exceptions.srs)
+3. Сверьте порядок с таблицей. Discord Voice уже входит в VPN-профиль. Если он нужен, поместите его выше Direct-исключений. Протокол UDP и порты 50000–50099 заданы в SRS.
 
+<!-- BEGIN GENERATED:routes -->
 | Порядок | Правило | Маршрут |
 | --- | --- | --- |
 | 1 | Локальные и системные правила | По конфигурации |
-| 2 | `routing-services-udp`, если нужен Discord Voice | VPN, только UDP на порты 50000–50099 в сетях из списка |
+| 2 | `routing-services-udp`, если нужен Discord Voice | VPN |
 | 3 | `routing-direct-exceptions` | Direct |
-| 4 | Доменный профиль, `routing-services` | VPN |
+| 4 | Доменный профиль и `routing-services` | VPN |
 | 5 | Один профиль `ru-direct`, по выбору | Direct |
 | 6 | `routing-registry-ip` | VPN |
-| 7 | Трафик по умолчанию | Direct |
+| 7 | `routing-registry-ip-cidr`, если нужны широкие подсети | VPN |
+| 8 | Трафик по умолчанию | Direct |
+<!-- END GENERATED:routes -->
 
 Для `ru-direct` выберите в пресетах Lite, Standard или Full. Lite покрывает основные сервисы, Standard добавляет остальные сервисы каталога, Full включает дополнительные российские подсети. Если точные IP и домены объединены в одном VPN-правиле, вынесите `routing-registry-ip` в отдельное правило ниже `ru-direct`. [Профили ru-direct](https://github.com/kyoresuas/ru-direct#готовый-список)
 

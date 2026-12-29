@@ -31,7 +31,7 @@ import idna
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from routing.datasets import DATASET_NAMES, PRESETS
+from routing.awg import make_catalog, make_presets, release_base
 from routing.domains import PublicSuffixes, match_rule, normalize_domain, parents, uncovered_domains
 from routing.net import HTTPSRedirect
 from routing.networks import coverage, normalize_networks, parse_networks, prepare_services, prepare_udp_sources, restore_services, udp_rule
@@ -1089,10 +1089,9 @@ def build(args: Any) -> None:
         }
         built_at = utc_now()
         repository = os.environ.get("GITHUB_REPOSITORY", "Vanilla-SilQ-HD/Routing")
-        release_base = f"https://github.com/{repository}/releases/latest/download/"
-        catalog_names = list(DATASET_NAMES)
-        write_json(stage / "catalog.json", {"generated": built_at, "sources": [{"id": "routing", "url": release_base + "{}", "names": catalog_names}]})
-        write_json(stage / "presets.user.json", make_presets(release_base))
+        base_url = release_base(repository)
+        write_json(stage / "catalog.json", make_catalog(base_url, built_at))
+        write_json(stage / "presets.user.json", make_presets(base_url))
         write_json(stage / "status.json", {"schemaVersion": 1, "label": "domains", "message": f"{count:,}".replace(",", " "), "color": "brightgreen"})
         write_json(stage / "updated.json", {"schemaVersion": 1, "label": "updated", "message": built_at.replace("T", " "), "color": "blue"})
         output_files = [path.name for path in stage.iterdir() if path.is_file()]
@@ -1206,21 +1205,6 @@ def build(args: Any) -> None:
             ensure_ascii=False,
         )
     )
-
-
-def make_presets(release_base: str) -> dict[str, Any]:
-    presets = [
-        {
-            "id": preset.identifier,
-            "name": preset.title,
-            "iconSlug": "router",
-            "category": "custom",
-            "notice": preset.notice,
-            "engines": {"singbox": {"ruleSets": preset.rule_sets(release_base), "action": preset.action}},
-        }
-        for preset in PRESETS
-    ]
-    return {"presets": presets}
 
 
 def main() -> None:

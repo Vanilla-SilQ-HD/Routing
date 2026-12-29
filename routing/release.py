@@ -10,6 +10,20 @@ from .datasets import DATASET_NAMES
 from .errors import RoutingError
 from .util import json_bytes
 
+BUILD_FILES = {name + suffix for name in DATASET_NAMES for suffix in (".srs", ".json", ".txt")}
+BUILD_FILES |= {
+    "manifest.json",
+    "excluded.json",
+    "probes.json",
+    "domain-changes.json",
+    "manual-rules.json",
+    "report.html",
+    "status.json",
+    "updated.json",
+    "catalog.json",
+    "presets.user.json",
+}
+
 
 class PublishError(RoutingError):
     pass
