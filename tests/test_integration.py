@@ -182,6 +182,20 @@ class IntegrationTests(unittest.TestCase):
         return output
 
     @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_pinned_input_reproduces_all_eight_rule_sets_without_a_network(self):
+        self.prepare_voice()
+        with patch("socket.create_connection", side_effect=AssertionError("unexpected network access")):
+            first = self.build_fixture()
+            second = self.build_fixture(destination="replayed")
+        self.assertEqual(len(PRESET_FILES), 8)
+        for binary in PRESET_FILES.values():
+            for path in (Path(binary), Path(binary).with_suffix(".json")):
+                with self.subTest(file=path):
+                    self.assertEqual((first / path).read_bytes(), (second / path).read_bytes())
+        self.assertEqual((first / "probes.json").read_bytes(), (second / "probes.json").read_bytes())
+        publish_release.verify_candidate(second, self.root, COMMIT, allow_initial_baseline=True, allow_offline=True)
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
     def test_offline_build_and_release_dry_run(self):
         self.prepare_root()
         output = self.build_fixture()
