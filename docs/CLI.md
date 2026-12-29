@@ -14,13 +14,17 @@
 | `python scripts/validate_outputs.py dist` | Проверить выходные файлы |
 | `python scripts/validate_awg_outputs.py dist` | Сверить пресеты AWG, действия, порядок и URL. Для архивного каталога используйте `--legacy` |
 | `python scripts/gen_routes.py` | Обновить примеры sing-box и порядок правил в инструкции. Для проверки добавьте `--check` |
+| `python scripts/validate_outputs.py . --monitoring-only` | Проверить отдельный отчёт `monitoring.json` |
+| `python scripts/restore_release.py restore --output restored` | Скачать проверенные файлы текущего стабильного выпуска для зеркал |
 | `python scripts/gen_docs.py --check` | Проверить сгенерированный справочник |
 
 Передайте `--previous` для сравнения с предыдущим `manifest.json`. Файл `blocked-domains.json` берётся из того же каталога или из `--previous-rules`. Его SHA-256 должен совпасть с манифестом. В Actions файл `previous/baseline.json` указывает проверенный стабильный выпуск и время повторной проверки.
 
 Для локальной проверки публикации используйте `python scripts/publish_release.py --input dist --dry-run` с переменными `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_REF` и `GITHUB_EVENT_NAME` из доверенного запуска `main`.
 
-Команда `python scripts/publish_release.py retention --keep 5` показывает кандидатов на удаление. `--apply` выполняет удаление. [Workflow](../.github/workflows/build.yml)
+Для `restore` задайте `GITHUB_REPOSITORY` и `GITHUB_TOKEN` с правами чтения. Каталог результата должен быть новым. Если передать `--tag`, команда остановится при несовпадении тега с Latest. [Повторная публикация и откат](BUILD.md#восстановление)
+
+`python scripts/publish_release.py retention --keep 5` показывает кандидатов на удаление. Без `--apply` файлы сохраняются. [Порядок очистки](../.github/workflows/mirrors.yml)
 
 ## Почему выбран маршрут
 
