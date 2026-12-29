@@ -20,16 +20,6 @@ on:
     - cron: '17 3 * * *'
   push:
     branches: [main]
-    paths:
-      - 'scripts/**'
-      - 'routing/**'
-      - 'schemas/**'
-      - 'config/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'requirements-dev.txt'
-      - 'pyproject.toml'
-      - '.github/workflows/build.yml'
   pull_request:
     branches: [main]
 
@@ -99,8 +89,46 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  build:
-    needs: quality
+  pinned:
+    name: Validate pinned routes
+    outputs:
+      refresh: ${{ steps.scope.outputs.refresh }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install hashed dependency
+        run: python -m pip install --disable-pip-version-check --require-hashes -r requirements.txt
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check --require-hashes -r requirements-dev.txt
+      - id: scope
+        name: Select validation for the exact merge being tested
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/ci_scope.py
+      - name: Install pinned official sing-box compiler
+        run: python scripts/install_tools.py
+      - name: Reproduce all eight SRS and exercise routing with sing-box
+        run: python -m unittest discover -s tests -p test_integration.py -v
+      - name: Verify the stable release without refreshing upstream sources
+        if: steps.scope.outputs.refresh == 'false'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/load_baseline.py
+
+  refresh:
+    name: Refresh and validate live sources
+    needs: [quality, pinned]
+    if: needs.pinned.outputs.refresh == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -114,7 +142,7 @@ jobs:
           python-version: '3.13'
       - name: Install hashed dependency
         run: python -m pip install --disable-pip-version-check --require-hashes -r requirements.txt
-      - name: Install test dependencies
+      - name: Install schema validation dependencies
         run: python -m pip install --disable-pip-version-check --require-hashes -r requirements-dev.txt
       - name: Restore source cache for conditional downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -126,8 +154,6 @@ jobs:
             sources-
       - name: Install pinned official sing-box compiler
         run: python scripts/install_tools.py
-      - name: Test routing semantics and failure guards
-        run: python -m unittest discover -s tests -v
       - name: Verify the stable release manifest and Full rules
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -191,9 +217,33 @@ jobs:
           retention-days: 2
           compression-level: 6
 
+  # This is the protected check. A failed dependency or missing decision must never skip it.
+  build:
+    needs: [quality, pinned, refresh]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every selected validation
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          PINNED: ${{ needs.pinned.result }}
+          LIVE: ${{ needs.pinned.outputs.refresh }}
+          REFRESH: ${{ needs.refresh.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "Quality $QUALITY, pinned routes $PINNED, requested refresh $LIVE, live sources $REFRESH"
+          test "$QUALITY" = success && test "$PINNED" = success || exit 1
+          case "$EVENT/$LIVE/$REFRESH" in
+            */true/success) echo "Pinned routes and fresh data validated." ;;
+            pull_request/false/skipped) echo "Pinned routes and stable release validated." ;;
+            *) echo "::error::Required source validation failed or was skipped unexpectedly."; exit 1 ;;
+          esac
+
   publish:
     name: Publish verified GitHub Release
-    needs: build
+    needs: [build, refresh]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -322,7 +372,7 @@ jobs:
       actions: read
     env:
       PYTHONUTF8: '1'
-      RUN_MONITOR: ${{ github.event_name == 'workflow_dispatch' || github.schedule == '17 3 * * *' }}
+      RUN_MONITOR: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * *' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
