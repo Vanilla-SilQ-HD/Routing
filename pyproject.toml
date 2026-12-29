@@ -39,6 +39,9 @@ routing-explain = "routing.explain:main"
 [tool.setuptools.packages.find]
 include = ["routing*", "scripts*"]
 
+[tool.setuptools.package-data]
+routing = ["web/*.html", "web/*.css", "web/*.js"]
+
 [tool.mypy]
 strict = true
 files = ["scripts", "routing"]

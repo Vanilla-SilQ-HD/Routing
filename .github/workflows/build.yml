@@ -23,7 +23,6 @@ on:
     paths:
       - 'scripts/**'
       - 'routing/**'
-      - 'web/**'
       - 'schemas/**'
       - 'config/**'
       - 'tests/**'

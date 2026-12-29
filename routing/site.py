@@ -13,7 +13,7 @@ from .datasets import PRESET_FILES
 from .domain_shards import write_domain_shards
 from .policy import EXCEPTIONS, PROFILE_TAGS, REGISTRY, SERVICES, VOICE, WIDE_CIDR
 
-WEB = Path(__file__).resolve().parents[1] / "web"
+WEB = Path(__file__).resolve().parent / "web"
 MAX_START_BYTES = 100 * 1024
 EXAMPLES = {"chatgpt.com", "1.1.1.1", "83.166.254.184", "162.158.0.1"}
 

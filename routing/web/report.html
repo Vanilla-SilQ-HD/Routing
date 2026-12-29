@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Routing Dashboard</title>
+<style>
+__STYLE__
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+  <div>
+    <h1>Routing</h1>
+    <div id="built" class="small"></div>
+  </div>
+  <nav class="links" aria-label="Ссылки проекта">
+    <a id="guide">Подключение</a>
+    <a id="release">Релиз</a>
+    <a href="monitoring.html">Мониторинг</a>
+    <a id="repository">Код</a>
+  </nav>
+</header>
+<nav class="tabs" aria-label="Разделы отчёта">
+  <button type="button" data-tab="overview" aria-pressed="true">Наборы</button>
+  <button type="button" data-tab="lookup" aria-pressed="false">Поиск домена</button>
+  <button type="button" data-tab="probes" aria-pressed="false">VPN / Direct</button>
+  <button type="button" data-tab="sources" aria-pressed="false">Источники</button>
+  <button type="button" data-tab="changes" aria-pressed="false">Изменения</button>
+  <button type="button" data-tab="networks" aria-pressed="false">Сети и IP</button>
+  <button type="button" data-tab="validation" aria-pressed="false">Сборка</button>
+</nav>
+<section id="overview" class="panel active" aria-label="Наборы правил">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Набор</th><th>Размер</th><th>Файлы</th></tr></thead>
+      <tbody id="downloads"></tbody>
+    </table>
+  </div>
+</section>
+<section id="lookup" class="panel" aria-label="Поиск домена">
+  <p class="small">Поиск по доменному набору Full.</p>
+  <div class="toolbar">
+    <input id="lookup-input" type="search" aria-label="Домен" placeholder="example.com" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <button type="button" id="lookup-run">Проверить</button>
+  </div>
+  <div id="lookup-result" class="notice" role="status"></div>
+</section>
+<section id="probes" class="panel" aria-label="Контрольные маршруты">
+  <div class="toolbar">
+    <input id="probe-search" type="search" aria-label="Фильтр контрольных маршрутов" placeholder="Домен, правило или источник">
+    <select id="probe-filter" aria-label="Маршрут">
+      <option value="">VPN и Direct</option><option value="VPN">Только VPN</option><option value="Direct">Только Direct</option>
+    </select>
+  </div>
+  <div id="probe-count" class="count"></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Ресурс</th><th>База</th><th>Итог</th><th>Ожидание</th><th>Правило</th><th>Источники</th></tr></thead>
+    <tbody id="probe-rows"></tbody>
+  </table></div>
+</section>
+<section id="sources" class="panel" aria-label="Источники">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Источник</th><th>Домены</th><th>IP</th><th>Ошибки</th><th>Отфильтровано</th></tr></thead>
+    <tbody id="source-rows"></tbody>
+  </table></div>
+  <details>
+    <summary>Исключённые широкие условия</summary>
+    <div class="toolbar"><input id="exclusion-search" type="search" aria-label="Фильтр исключений" placeholder="Домен или причина"></div>
+    <div id="exclusion-count" class="count"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Условие</th><th>Тип</th><th>Причина</th><th>Источники</th></tr></thead>
+      <tbody id="exclusion-rows"></tbody>
+    </table></div>
+  </details>
+</section>
+<section id="changes" class="panel" aria-label="Изменения">
+  <dl id="change-stats" class="stats"></dl>
+  <div id="suffix-changes"></div>
+  <div class="columns">
+    <div>
+      <h3>Добавленные условия</h3>
+      <div class="toolbar"><input id="added-search" type="search" aria-label="Фильтр добавленных условий" placeholder="Поиск"></div>
+      <div class="table-wrap"><table><tbody id="added-rows"></tbody></table></div>
+    </div>
+    <div>
+      <h3>Удалённые условия</h3>
+      <div class="toolbar"><input id="removed-search" type="search" aria-label="Фильтр удалённых условий" placeholder="Поиск"></div>
+      <div class="table-wrap"><table><tbody id="removed-rows"></tbody></table></div>
+    </div>
+  </div>
+  <h3 class="section">Потерянное покрытие</h3>
+  <div class="table-wrap"><table><tbody id="lost-rows"></tbody></table></div>
+</section>
+<section id="networks" class="panel" aria-label="Сети и IP">
+  <h2>Сети приложений</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Сервис</th><th>IPv4</th><th>IPv6</th><th>Источник</th></tr></thead>
+    <tbody id="service-rows"></tbody>
+  </table></div>
+  <details>
+    <summary>Точные IP</summary>
+    <div class="toolbar">
+      <input id="registry-search" type="search" aria-label="Фильтр IP" placeholder="Найти IP">
+      <button type="button" id="registry-prev">Назад</button><button type="button" id="registry-next">Дальше</button>
+    </div>
+    <div id="registry-count" class="count"></div>
+    <div id="registry-list" class="prefixes"></div>
+  </details>
+  <details>
+    <summary>Широкие CIDR</summary>
+    <p class="small">Подключайте этот набор после проверки покрытия.</p>
+    <div class="toolbar">
+      <input id="registry-cidr-search" type="search" aria-label="Фильтр CIDR" placeholder="Найти CIDR">
+      <button type="button" id="registry-cidr-prev">Назад</button><button type="button" id="registry-cidr-next">Дальше</button>
+    </div>
+    <div id="registry-cidr-count" class="count"></div>
+    <div id="registry-cidr-list" class="prefixes"></div>
+  </details>
+  <details><summary>Direct-исключения</summary><div id="direct-rules"></div></details>
+</section>
+<section id="validation" class="panel" aria-label="Сборка">
+  <div class="links section">
+    <a id="actions">GitHub Actions</a>
+    <a href="manifest.json">Манифест</a>
+  </div>
+  <div id="baselines" class="table-wrap section"></div>
+  <details><summary>Область сборки</summary><div id="scope"></div></details>
+</section>
+</main>
+<script>window.ROUTING_DATA=__PAYLOAD__;</script>
+<script>
+__SCRIPT__
+</script>
+</body>
+</html>
