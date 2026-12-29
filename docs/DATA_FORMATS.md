@@ -7,7 +7,7 @@
 - `manifest.json` содержит источники, хеши и проверки.
 - `catalog.json` и `presets.user.json` описывают наборы для AWG Manager.
 - `domain-changes.json` показывает изменение покрытия. Если осталось только точное имя, это учитывается в `effective_removed` и `suffix_narrowed`. При расширении до поддоменов растут `effective_added` и `suffix_expanded`. Примеры имён хранятся в полях с окончанием `_sample`.
-- `monitoring.json` содержит внешние наблюдения Globalping.
+- `monitoring.json` содержит наблюдения Globalping и результаты сверки с ru-direct Lite.
 
 <details>
 <summary>Поля JSON</summary>
@@ -92,17 +92,34 @@
 
 ### `monitoring.json`
 
-Наблюдения о доступности ресурсов из внешних проб, без автоматической смены маршрутов.
+Доступность ресурсов и пересечения с ru-direct Lite. Отчёт не меняет маршруты.
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
 | `schema_version` | const `1` | Версия формата отчёта. |
-| `generated_at` | string / null | Время формирования отчёта; null, если измерение недоступно. |
+| `generated_at` | string / null | Время формирования отчёта или null при отсутствии данных. |
+| `run_id` | string / null | Номер запуска мониторинга в GitHub Actions. |
+| `github_commit` | string / null | Коммит, на котором выполнялось наблюдение. |
+| `lite` | object / null | Проверка внешнего набора Lite. Поле отсутствует в прежних отчётах. |
+| `lite.status` | enum `verified` / `stale` / `unavailable` | Проверенный снимок, предыдущий снимок или отсутствие данных. |
+| `lite.checked_at` | string | Время последней попытки проверки. |
+| `lite.url` | string | Адрес клиентского SRS. |
+| `lite.json_url` | string | Адрес исходного JSON. |
+| `lite.error` | string | Тип ошибки при неудачной попытке. |
+| `lite.snapshot` | object / null | Последний проверенный снимок. При отсутствии данных используется null. |
+| `lite.snapshot.observed_at` | string | Дата успешной сверки. Ошибка не продлевает срок действия. |
+| `lite.snapshot.release` | string | Тег выпуска Routing, с которым сравнивали Lite. |
+| `lite.snapshot.sha256` | string | SHA-256 проверенного SRS Lite. |
+| `lite.snapshot.json_sha256` | string | SHA-256 JSON, из которого воспроизведён SRS. |
+| `lite.snapshot.metrics` | object<string, object> | Пересечения с Compact, Smart, Full, ручными VPN-правилами и реестром точных IP. |
+| `lite.snapshot.metrics.<key>` | object | Число совпадений count, SHA-256 их списка, разница delta и признак смены состава changed. Сравнение доступно со второго снимка. |
 | `provider` | string | Сервис внешних проб доступности. |
 | `vpn_measurement` | const `"not_performed"` | VPN-маршрут внешними пробами не проверяется. |
 | `automatic_route_changes` | const `false` | Наблюдения не изменяют правила маршрутизации автоматически. |
 | `history_restored` | boolean | Удалось ли восстановить историю предыдущих запусков. |
 | `unavailable` | boolean | Проверка не состоялась из-за недоступности сервиса проб. |
+| `stale_streaks` | object<string, integer> | Последовательные успешные прямые пробы для ручного пересмотра. |
+| `stale_streaks.<key>` | integer | Число ответов подряд для домена. |
 | `stale_candidates` | array<object> | Кандидаты на ручную проверку после последовательных успешных прямых проб. |
 | `stale_candidates[].domain` | string | Домен-кандидат на пересмотр. |
 | `stale_candidates[].consecutive_works_direct` | integer | Число подряд успешных прямых проверок. |

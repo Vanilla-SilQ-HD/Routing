@@ -22,6 +22,7 @@ from routing.monitoring import previous_report, retained_lite
 from routing.policy import PROFILE_TAGS, REGISTRY
 from routing.util import file_sha256, json_bytes
 from scripts import monitor
+from scripts.validate_outputs import validate_outputs
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPILER = ROOT / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
@@ -78,6 +79,33 @@ class LiteTests(unittest.TestCase):
         vpn = RuleSet({"child.example.com", "second.example.com"}, {"example.org", "service.org", "notexample.com"})
         self.assertEqual(domain_overlap(rules, vpn), {"full:only.example.org", "domain:example.com", "domain:sub.service.org"})
         self.assertEqual(domain_overlap(rules, RuleSet({"notexample.com"}, {"notexample.com"})), set())
+
+    def test_monitoring_schema_rejects_missing_or_inconsistent_snapshots_without_weakening_build_checks(self):
+        schemas = ROOT / "schemas/output"
+        report = {"schema_version": 1, "generated_at": None, "provider": "Globalping", "vpn_measurement": "not_performed", "automatic_route_changes": False, "history": []}
+        self.assertTrue(validate_outputs(self.root, schemas, monitoring_only=True))
+
+        def validate():
+            (self.root / "monitoring.json").write_bytes(json_bytes(report))
+            return validate_outputs(self.root, schemas, monitoring_only=True)
+
+        self.assertEqual(validate(), [])  # Previous reports did not carry Lite observations.
+        with patch("routing.lite.verified_lite", return_value=self.verified):
+            report["lite"] = observe(self.root, TAG, COMPILER, None, NOW.isoformat())
+        self.assertEqual(validate(), [])
+        self.assertTrue(validate_outputs(self.root, schemas))
+        snapshot = report["lite"]["snapshot"]
+        report["lite"]["status"] = "stale"
+        self.assertEqual(validate(), [])
+        snapshot["metrics"]["registry"]["count"] = -1
+        self.assertTrue(validate())
+        snapshot["metrics"]["registry"]["count"] = 1
+        report["lite"]["status"] = "unavailable"
+        self.assertTrue(validate())
+        report["lite"]["snapshot"] = None
+        self.assertEqual(validate(), [])
+        report["lite"]["status"] = "verified"
+        self.assertTrue(validate())
 
     def test_counts_only_matching_addresses_in_both_families_and_checks_release_hashes(self):
         result = overlaps(self.root, self.verified[0])

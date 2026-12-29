@@ -27,9 +27,12 @@ ARTIFACTS = {
 }
 
 
-def validate_outputs(build_dir: Path, schema_dir: Path) -> list[str]:
-    errors = [f"Missing required build artifact: {name}" for name in sorted(BUILD_FILES | {"SHA256SUMS"}) if not (build_dir / name).is_file()]
+def validate_outputs(build_dir: Path, schema_dir: Path, *, monitoring_only: bool = False) -> list[str]:
+    required = {"monitoring.json"} if monitoring_only else BUILD_FILES | {"SHA256SUMS"}
+    errors = [f"Missing required build artifact: {name}" for name in sorted(required) if not (build_dir / name).is_file()]
     for artifact, schema_name in ARTIFACTS.items():
+        if monitoring_only and artifact not in required:
+            continue
         path = build_dir / artifact
         if not path.is_file():
             continue  # Missing required files were reported above. Monitoring is optional.
@@ -49,13 +52,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build_dir", type=Path)
     parser.add_argument("--schema-dir", type=Path, default=ROOT / "schemas" / "output")
+    parser.add_argument("--monitoring-only", action="store_true", help="Require and validate just the independent monitoring report")
     args = parser.parse_args()
-    errors = validate_outputs(args.build_dir, args.schema_dir)
+    errors = validate_outputs(args.build_dir, args.schema_dir, monitoring_only=args.monitoring_only)
     if errors:
         for error in errors:
             print(f"OUTPUT ERROR: {error}")
         raise SystemExit(1)
-    print(f"Validated build artifacts in {args.build_dir} against output schemas")
+    subject = "monitoring report" if args.monitoring_only else "build artifacts"
+    print(f"Validated {subject} in {args.build_dir} against output schemas")
 
 
 if __name__ == "__main__":
