@@ -389,6 +389,19 @@ class ServiceNetworkTests(unittest.TestCase):
         with self.assertRaisesRegex(ServiceNetworkError, "prefixes"):
             restore_services(previous, config, 24, now=now)
 
+    def test_unchanged_release_freshness_is_independent_for_ip_and_udp(self):
+        now = dt.datetime.now(dt.UTC)
+        old = (now - dt.timedelta(days=8)).isoformat()
+        fresh = (now - dt.timedelta(hours=1)).isoformat()
+        verification = {"checked_at": fresh, "service_networks": fresh, "service_udp": old}
+        config = {"sources": [self.source]}
+        previous = {"built_at": old, "service_networks": {"sources": [dict(self.source, **self.parse()[1])]}, "_stable": {"verification": verification}}
+        _, manifest = restore_services(previous, config, 24, now=now)
+        self.assertEqual(manifest["validation"]["restored_from_built_at"], fresh)
+        verification.update(service_networks=old, service_udp=fresh)
+        with self.assertRaisesRegex(ServiceNetworkError, "too old"):
+            restore_services(previous, config, 24, now=now)
+
     def test_repeated_service_failures_do_not_renew_the_snapshot(self):
         previous, _ = self.baseline()
         config = {"sources": [self.source]}

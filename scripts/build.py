@@ -323,6 +323,22 @@ def parse_source(
     )
 
 
+def read_previous(path: Path, rules: Path) -> dict[str, Any]:
+    """Keep local --previous builds compatible and bind CI to the downloaded release."""
+    payload = path.read_bytes()
+    previous: dict[str, Any] = json.loads(payload)
+    if not rules.is_file() or file_sha256(rules) != previous.get("output", {}).get("files", {}).get("blocked-domains.json"):
+        raise BuildError("Previous Full domain rules are missing or do not match the previous manifest")
+    previous.pop("_stable", None)
+    info_path = path.with_name("baseline.json")
+    if info_path.is_file():
+        info = read_json(info_path)
+        if hashlib.sha256(payload).hexdigest() != info["release"]["manifest_sha256"]:
+            raise BuildError("Previous manifest does not match the selected release")
+        previous["_stable"] = info
+    return previous
+
+
 def validate_previous(
     previous: dict[str, Any] | None,
     stats: list[dict[str, Any]],
@@ -343,7 +359,10 @@ def validate_previous(
         raise BuildError("Unsupported previous manifest version")
     v = policy["validation"]
     current_time = now or dt.datetime.now(dt.UTC)
-    age = (current_time - dt.datetime.fromisoformat(previous["built_at"])).total_seconds() / 86400
+    stable = previous.get("_stable", {})
+    verification = stable.get("verification") or {}
+    checked_at = verification.get("checked_at", previous["built_at"])
+    age = (current_time - dt.datetime.fromisoformat(checked_at)).total_seconds() / 86400
     if age < -0.1 or age > v["max_previous_age_days"]:
         raise BuildError("Previous baseline is stale or from the future; review before resuming publication")
     previous_sources = {s["id"]: s for s in previous["sources"]}
@@ -383,11 +402,14 @@ def validate_previous(
         warnings.append("Large coverage growth staged for review: " + ", ".join(growth))
     if covered_drops:
         warnings.append("Covered source drop staged for review: " + ", ".join(covered_drops))
-    return {
+    result: dict[str, Any] = {
         "baseline": "large-change-candidate" if warnings else "previous-successful-or-approved-manifest",
         "baseline_built_at": previous["built_at"],
         "warnings": warnings,
     }
+    if stable:
+        result.update(baseline_release=stable["release"], baseline_checked_at=checked_at)
+    return result
 
 
 def _snapshot_name(source_id: str, validation: dict[str, Any]) -> str:
@@ -756,7 +778,11 @@ def build(args: Any) -> None:
     popularity_source = configs["popularity_source"]
     domain_inputs = configs["domain_inputs"]
     all_sources = configs["all_sources"]
-    previous = read_json(args.previous) if args.previous else None
+    previous_rules_path = Path(args.previous_rules) if getattr(args, "previous_rules", None) else None
+    previous = None
+    if args.previous:
+        previous_rules_path = previous_rules_path or Path(args.previous).with_name("blocked-domains.json")
+        previous = read_previous(Path(args.previous), previous_rules_path)
     cache = root / "cache/sources"
     if not args.offline:
         logger.info(
@@ -930,16 +956,7 @@ def build(args: Any) -> None:
     compiler = Path(args.sing_box).resolve() if args.sing_box else root / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
     if not compiler.is_file():
         raise BuildError("Compiler missing. Run scripts/install_tools.py first.")
-    previous_rules = read_json(args.previous_rules) if args.previous_rules else None
-    if previous_rules is None and args.previous:
-        previous_rules_path = Path(args.previous).with_name("blocked-domains.json")
-        if not previous_rules_path.is_file():
-            # Refuse a silent first-build diff so the "no hidden coverage loss" guarantee holds.
-            raise BuildError(
-                "Baseline manifest was restored but previous/blocked-domains.json is missing; "
-                "the semantic diff cannot be computed. Restore the rules or reset the baseline explicitly."
-            )
-        previous_rules = read_json(previous_rules_path)
+    previous_rules = read_json(previous_rules_path) if previous_rules_path else None
     domain_diff = make_domain_diff(previous_rules, exact, suffix, original_exact, original_suffix, sources_with_manual)
     target = Path(args.output).resolve() if args.output else root / "dist"
     if target.exists() and any(target.iterdir()):
@@ -1231,7 +1248,7 @@ def main() -> None:
         parser.error("cache limits must be positive")
     try:
         build(args)
-    except (BuildError, ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+    except (BuildError, ValueError, OSError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         logger.error("BUILD FAILED: %s", exc)
         if isinstance(exc, subprocess.CalledProcessError):
             logger.error("%s", exc.stderr or "")
