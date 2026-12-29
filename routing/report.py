@@ -87,6 +87,7 @@ def make_report(manifest: dict[str, Any], exclusions: list[dict[str, Any]], prob
         "lookup": {
             "base": "domains/",
             "index": "domains/index.json",
+            "sha256": output["files"]["blocked-domains.json"],
             "exact": output["exact"],
             "suffix": output["suffix"],
         },
@@ -105,5 +106,5 @@ def make_report(manifest: dict[str, Any], exclusions: list[dict[str, Any]], prob
     directory = Path(__file__).parent / "web"
     template = (directory / "report.html").read_text(encoding="utf-8").rstrip("\n")
     css = (directory / "report.css").read_text(encoding="utf-8").rstrip("\n")
-    script = (directory / "report.js").read_text(encoding="utf-8").rstrip("\n")
+    script = "\n".join((directory / name).read_text(encoding="utf-8").rstrip("\n") for name in ("lookup.js", "report.js"))
     return template.replace("__STYLE__", css).replace("__SCRIPT__", script).replace("__PAYLOAD__", payload)

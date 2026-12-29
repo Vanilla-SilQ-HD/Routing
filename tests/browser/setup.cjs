@@ -46,7 +46,9 @@ async function test(browser, width) {
   const check = async (target, expected) => {
     await page.fill("#lookup-input", target);
     await page.press("#lookup-input", "Enter");
-    await page.locator("#lookup-result").getByText(expected).first().waitFor();
+    const result = page.locator("#lookup-result");
+    await result.filter({hasText: /Direct|VPN|Укажите домен|Не удалось/}).waitFor();
+    assert.ok((await result.innerText()).includes(expected), await result.innerText());
     await noOverflow();
   };
   await check("https://example.com", "Укажите домен");
@@ -61,9 +63,25 @@ async function test(browser, width) {
   await page.goto(base + "#lookup");
   await page.reload();
   assert.equal(await page.inputValue("#lookup-profile"), "full");
+  await page.route("**/domains/index.json*", async route => {
+    const response = await route.fetch();
+    const index = await response.json();
+    index.source_sha256 = "0".repeat(64);
+    await route.fulfill({json: index});
+  });
+  await check("example.com", "Не удалось");
+  assert.doesNotMatch(await page.innerText("#lookup-result"), /Direct|VPN/);
+  await page.unroute("**/domains/index.json*");
   await page.route("**/domains/e.json*", route => route.fulfill({status: 503}));
   await check("example.com", "Не удалось");
   assert.doesNotMatch(await page.innerText("#lookup-result"), /Direct/);
+  await page.unroute("**/domains/e.json*");
+  // An older edge response can have exactly the right counts but different names.
+  await page.route("**/domains/e.json*", route => route.fulfill({
+    json: {version: 3, rules: [{domain: [], domain_suffix: ["expired.com"]}]}
+  }));
+  await check("example.com", "Не удалось");
+  assert.doesNotMatch(await page.innerText("#lookup-result"), /Direct|VPN/);
   await page.unroute("**/domains/e.json*");
   await check("example.com", "VPN");
   for (const hash of ["overview", "networks", "validation", "changes", "probes", "sources"]) {

@@ -76,53 +76,29 @@ function paginatedNetwork(key,items,emptyText){
 }
 paginatedNetwork('registry',D.registry.prefixes,'Нет адресов');
 paginatedNetwork('registry-cidr',D.registryCidr.prefixes,'Нет сетей');
-const lookupState={index:null,shards:{}};
-const shardKey=d=>{const c=(d[0]||'').toLowerCase();return /[a-z0-9]/.test(c)?c:'_'};
-async function loadIndex(){
-  if(lookupState.index)return lookupState.index;
-  try{
-    const res=await fetch(D.lookup.index,{cache:'no-cache'});
-    lookupState.index=res.ok?{shards:(await res.json()).shards||{}}:{shards:null};
-  }catch{lookupState.index={shards:null}}
-  return lookupState.index;
+let lookupId = 0;
+async function explainDomain(input) {
+  const id = ++lookupId;
+  const out = $('lookup-result'), domain = normalize(input);
+  if (!domain) {
+    out.textContent = 'Укажите домен без протокола и пути, например example.com.';
+    return;
+  }
+  out.textContent = 'Поиск…';
+  try {
+    const match = await matchDomain(domain, D.lookup);
+    if (id !== lookupId) return;
+    out.textContent = domain + (match
+      ? ' · Правило ' + match.kind + ' → ' + match.value
+      : ' · Совпадений в наборе Full нет.');
+  } catch {
+    if (id === lookupId) out.textContent = 'Не удалось загрузить правила. Обновите страницу и повторите проверку.';
+  }
 }
-async function loadShard(key){
-  if(lookupState.shards[key])return lookupState.shards[key];
-  const set={domain:new Set(),domain_suffix:new Set()};
-  const res=await fetch(D.lookup.base+encodeURIComponent(key)+'.json',{cache:'no-cache'});
-  if(!res.ok)throw new Error('нет шарда '+key);
-  const data=await res.json();
-  for(const rule of data.rules||[]){for(const kind of ['domain','domain_suffix']){for(const v of rule[kind]||[])set[kind].add(String(v).toLowerCase())}}
-  lookupState.shards[key]=set;return set;
-}
-async function loadShards(keys){
-  const index=await loadIndex();
-  const wanted=[...new Set(keys)].filter(key=>!index.shards||Object.prototype.hasOwnProperty.call(index.shards,key));
-  return Promise.all(wanted.map(loadShard));
-}
-function explainDomain(input){
-  const out=$('lookup-result'),domain=String(input||'').trim().toLowerCase().replace(/^\.+|\.+$/g,'');
-  if(!/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(domain)){out.innerHTML='<span class="danger">Введите домен вида <code>example.com</code>.</span>';return}
-  out.textContent='Поиск…';
-  const labels=domain.split('.'),candidates=[];
-  for(let i=0;i<labels.length;i++)candidates.push(labels.slice(i).join('.'));
-  loadShards(candidates.map(shardKey)).then(sets=>{
-    const merged={domain:new Set(),domain_suffix:new Set()};
-    for(const set of sets){for(const kind of ['domain','domain_suffix']){for(const v of set[kind])merged[kind].add(v)}}
-    let matched='',kind='';
-    for(const candidate of candidates){
-      if(candidate===domain&&merged.domain.has(candidate)){matched=candidate;kind='domain';break}
-      if(merged.domain_suffix.has(candidate)){matched=candidate;kind='domain_suffix';break}
-    }
-    let html=`<div><b>${esc(domain)}</b></div>`;
-    if(matched){
-      html+=`<div class="small">Правило <code>${esc(kind)}</code> → <code>${esc(matched)}</code></div>`;
-    }else{
-      html+='<div class="small">Совпадений в наборе Full нет.</div>';
-    }
-    out.innerHTML=html;
-  }).catch(err=>{out.innerHTML=`<span class="danger">Не удалось загрузить правила.</span> <span class="small">${esc(err.message)}</span>`});
-}
+$('lookup-input').addEventListener('input', () => {
+  lookupId++;
+  $('lookup-result').textContent = '';
+});
 $('lookup-run').addEventListener('click',()=>explainDomain($('lookup-input').value));
 $('lookup-input').addEventListener('keydown',event=>{if(event.key==='Enter')explainDomain(event.target.value)});
 $('direct-rules').innerHTML=`<p class="small">Правил · ${fmt(S.directRules)}</p>`+(D.directRulesList.length?'<div class="table-wrap"><table><thead><tr><th>Правило</th><th>Причина</th><th>Пересмотр</th></tr></thead><tbody>'+D.directRulesList.map(x=>`<tr><td class="domain">${esc(x.domain)}</td><td>${esc(x.reason)}</td><td>${esc(x.review_after)}</td></tr>`).join('')+'</tbody></table></div>':'');

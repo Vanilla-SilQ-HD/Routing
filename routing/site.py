@@ -10,7 +10,7 @@ from typing import Any
 from .awg import release_base
 from .clients import example
 from .datasets import PRESET_FILES
-from .domain_shards import write_domain_shards
+from .domain_shards import integrity_hash, profile_directory, write_domain_shards
 from .policy import EXCEPTIONS, PROFILE_TAGS, REGISTRY, SERVICES, VOICE, WIDE_CIDR
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -34,12 +34,18 @@ def prepare_start(build: Path, dest: Path, web: Path = WEB) -> None:
     profiles = {}
     for profile, tag in PROFILE_TAGS.items():
         name = PRESET_FILES[tag].removesuffix(".srs")
-        directory = "domains" if profile == "full" else "domains/" + profile
-        write_domain_shards(build / (name + ".json"), dest / directory)
+        directory = profile_directory(profile)
+        source = build / (name + ".json")
+        index = write_domain_shards(source, dest / directory)
+        digest = manifest["output"]["files"][source.name]
+        if index["source_sha256"] != digest:
+            raise ValueError(f"Domain lookup source differs from the release manifest: {source.name}")
         config = example(profile, tun=False, repository=repo, wide_cidr=True)
         profiles[profile] = {
             "tag": tag,
-            "directory": directory,
+            "base": directory + "/",
+            "sha256": digest,
+            "indexIntegrity": integrity_hash((dest / directory / "index.json").read_bytes()),
             "route": config["route"],
             "dns": config["dns"],
         }
@@ -70,7 +76,7 @@ def prepare_start(build: Path, dest: Path, web: Path = WEB) -> None:
         "{{data}}", json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     )
     styles = (web / "start.css").read_bytes()
-    script = (web / "start.js").read_bytes()
+    script = (web / "lookup.js").read_bytes() + b"\n" + (web / "start.js").read_bytes()
     if len(page.encode()) + len(styles) + len(script) > MAX_START_BYTES:
         raise ValueError("The setup page exceeds 100 KiB of HTML, CSS and JavaScript")
     (dest / "start.css").write_bytes(styles)

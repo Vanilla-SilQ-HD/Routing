@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import sys
 import tempfile
@@ -82,6 +84,21 @@ class WriteShardsTests(unittest.TestCase):
         destination, _ = self._write({"version": 1, "rules": [{"domain_suffix": ["example.com"]}]})
         for path in destination.glob("*.json"):
             self.assertIn(path.stem, (*SHARD_KEYS, "index"))
+
+    def test_index_pins_the_profile_and_its_shard_bytes(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            source = root / "blocked-domains-smart.json"
+            source.write_bytes(b'{"rules":[{"domain":["a.test"],"domain_suffix":["b.test"]}]}\n')
+            directory = root / "domains"
+            index = write_domain_shards(source, directory)
+            self.assertEqual(index, json.loads((directory / "index.json").read_bytes()))
+            self.assertEqual(index["source"], source.name)
+            self.assertEqual(index["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
+            self.assertEqual(set(index["integrity"]), {"a", "b"})
+            for key, integrity in index["integrity"].items():
+                digest = hashlib.sha256((directory / (key + ".json")).read_bytes()).digest()
+                self.assertEqual(integrity, "sha256-" + base64.b64encode(digest).decode())
 
 
 if __name__ == "__main__":

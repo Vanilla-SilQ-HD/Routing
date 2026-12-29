@@ -34,7 +34,7 @@ class MirrorTests(unittest.TestCase):
         attempts = []
 
         def fetch(url):
-            name = url.partition("?")[0].split("/")[-1]
+            name = url.partition("?")[0].removeprefix("https://owner.github.io/Routing/")
             attempts.append(name)
             if name == "catalog.json" and attempts.count(name) == 1:
                 raise TimeoutError
@@ -45,6 +45,7 @@ class MirrorTests(unittest.TestCase):
         with patch("routing.mirrors._remote_hash", side_effect=fetch), patch("routing.mirrors.time.sleep"):
             verify_pages("owner/Routing", expected)
             self.assertEqual(len(attempts), len(expected) + 2)
+            self.assertTrue({"domains/index.json", "domains/smart/index.json", "domains/compact/index.json"}.issubset(attempts))
             attempts.clear()
             with self.assertRaisesRegex(PublishError, "blocked-domains.srs"):
                 verify_pages("owner/Routing", expected, timeout=0)
