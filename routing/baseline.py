@@ -10,6 +10,7 @@ import json
 import re
 import tempfile
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,7 @@ def read_rules(name: str, payload: bytes) -> bytes:
     return rules
 
 
-def _asset(github: GitHub, assets: dict[str, Any], name: str, limit: int) -> bytes:
+def verified_asset(github: GitHub, assets: dict[str, Any], name: str, limit: int) -> bytes:
     asset = assets.get(name)
     if not asset or asset["size"] > limit:
         raise BaselineError(f"Missing or oversized release asset: {name}")
@@ -59,7 +60,7 @@ def _asset(github: GitHub, assets: dict[str, Any], name: str, limit: int) -> byt
     return payload
 
 
-def _verify_metadata(repository: str, release: dict[str, Any], metadata: dict[str, Any], manifest: dict[str, Any], sums: dict[str, str]) -> None:
+def _verify_metadata(repository: str, release: dict[str, Any], metadata: dict[str, Any], manifest: dict[str, Any], sums: dict[str, str], *, prerelease: bool = False) -> None:
     env = manifest["environment"]
     commit = env["github_commit"]
     tag = release["tag_name"]
@@ -79,8 +80,8 @@ def _verify_metadata(repository: str, release: dict[str, Any], metadata: dict[st
     date = manifest["built_at"][:10].replace("-", ".")
     candidate = manifest["validation"]["baseline"] == "large-change-candidate"
     expected_tags = {f"candidate-{date}-{build_id}"} if candidate else {f"v{date}-{build_id}", "rules-" + build_id}
-    if tag not in expected_tags or release["draft"] is not False or release["prerelease"] is not False:
-        raise BaselineError("The tag does not identify this approved stable build")
+    if tag not in expected_tags or release["draft"] is not False or release["prerelease"] is not prerelease or (prerelease and not candidate):
+        raise BaselineError("The tag does not identify the expected stable build or review candidate")
     hashes = {name: manifest["output"]["files"][name + ".srs"] for name in DATASET_NAMES}
     if (
         metadata["fingerprint"] != fingerprint(manifest)
@@ -120,31 +121,46 @@ def _last_check(github: GitHub, tag: str, metadata: dict[str, Any]) -> dict[str,
     return None
 
 
+@dataclass(frozen=True)
+class ReleaseInventory:
+    assets: dict[str, Any]
+    metadata: dict[str, Any]
+    manifest: dict[str, Any]
+    manifest_bytes: bytes
+
+
+def verify_inventory(github: GitHub, release: dict[str, Any], *, prerelease: bool = False) -> ReleaseInventory:
+    """Bind the metadata and every asset digest to one release before reading its rules."""
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    if len(assets) != len(release["assets"]):
+        raise BaselineError("Duplicate release asset names")
+    checksums = verified_asset(github, assets, "SHA256SUMS", MIB)
+    sums = parse_checksums(checksums.decode("ascii"), set(assets) - {"SHA256SUMS"})
+    for name, digest in sums.items():
+        if assets[name].get("digest") != "sha256:" + digest:
+            raise BaselineError(f"Release inventory disagrees with SHA256SUMS: {name}")
+    metadata = json.loads(verified_asset(github, assets, "release.json", MIB))
+    payload = verified_asset(github, assets, "manifest.json", 64 * MIB)
+    manifest = json.loads(payload)
+    _verify_metadata(github.repository, release, metadata, manifest, sums, prerelease=prerelease)
+    return ReleaseInventory(assets, metadata, manifest, payload)
+
+
 def restore(github: GitHub, output: Path) -> str | None:
     release = github.latest()
     if release is None:
         return None
     identity = release_identity(release)
-    assets = {asset["name"]: asset for asset in release["assets"]}
-    if len(assets) != len(release["assets"]):
-        raise BaselineError("Duplicate release asset names")
-    checksums = _asset(github, assets, "SHA256SUMS", MIB)
-    sums = parse_checksums(checksums.decode("ascii"), set(assets) - {"SHA256SUMS"})
-    for name, digest in sums.items():
-        if assets[name].get("digest") != "sha256:" + digest:
-            raise BaselineError(f"Release inventory disagrees with SHA256SUMS: {name}")
-    metadata = json.loads(_asset(github, assets, "release.json", MIB))
-    payload = _asset(github, assets, "manifest.json", 64 * MIB)
-    manifest = json.loads(payload)
-    _verify_metadata(github.repository, release, metadata, manifest, sums)
+    verified = verify_inventory(github, release)
+    assets = verified.assets
     archive = "routing-evidence.zip" if "routing-evidence.zip" in assets else "blocked-domains.json.gz"
-    rules = read_rules(archive, _asset(github, assets, archive, 128 * MIB))
-    if hashlib.sha256(rules).hexdigest() != manifest["output"]["files"]["blocked-domains.json"]:
+    rules = read_rules(archive, verified_asset(github, assets, archive, 128 * MIB))
+    if hashlib.sha256(rules).hexdigest() != verified.manifest["output"]["files"]["blocked-domains.json"]:
         raise BaselineError("Full domain rules do not match the stable manifest")
-    check = _last_check(github, identity["tag"], metadata)
+    check = _last_check(github, identity["tag"], verified.metadata)
     with tempfile.TemporaryDirectory(prefix=".baseline-", dir=output.parent) as tmp:
         stage = Path(tmp)
-        (stage / "manifest.json").write_bytes(payload)
+        (stage / "manifest.json").write_bytes(verified.manifest_bytes)
         (stage / "blocked-domains.json").write_bytes(rules)
         (stage / "baseline.json").write_bytes(json_bytes({"release": identity, "verification": check}))
         stage.rename(output)

@@ -18,6 +18,14 @@ from .util import file_sha256, write_json
 Network = IPv4Network | IPv6Network
 
 
+def domain_lines(groups: dict[str, list[str]]) -> Iterable[str]:
+    return chain(
+        ("full:" + name for name in groups.get("domain", ())),
+        ("domain:" + name for name in groups.get("domain_suffix", ())),
+        groups.get("ip_cidr", ()),
+    )
+
+
 @dataclass(frozen=True)
 class Compiled:
     compiler: dict[str, Any]
@@ -50,13 +58,8 @@ class Writer:
             groups["domain_suffix"] = sorted(suffix)
         if direct_ips:
             groups["ip_cidr"] = [str(n) for n in direct_ips]
-        lines = chain(
-            ("full:" + name for name in groups.get("domain", ())),
-            ("domain:" + name for name in groups.get("domain_suffix", ())),
-            groups.get("ip_cidr", ()),
-        )
         rules = [groups] if groups or tag != EXCEPTIONS else []
-        return self._write(tag, rules, lines, newline=None if tag == EXCEPTIONS else "\n")
+        return self._write(tag, rules, domain_lines(groups), newline=None if tag == EXCEPTIONS else "\n")
 
     def networks(self, tag: str, networks: Sequence[Network], *, udp_rules: list[dict[str, Any]] | None = None) -> Compiled:
         prefixes = [str(n) for n in networks]

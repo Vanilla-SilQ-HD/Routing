@@ -1,65 +1,54 @@
-name: Promote a reviewed candidate release
-
-# After reviewing a candidate pre-release (large coverage growth), a maintainer
-# runs this workflow with the candidate tag. The same release is promoted to
-# stable Latest without changing its immutable tag or re-uploading any assets.
+name: Restore mirrors, promote a candidate or roll back
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Candidate tag to promote, e.g. candidate-2026.11.20-123456-1'
-        required: true
+        description: 'Leave blank to restore Latest, or enter the reviewed candidate tag to promote'
         type: string
+        default: ''
+      rollback:
+        description: 'Roll back to the recorded previous stable release. Enter its tag above.'
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: selective-vpn-list-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  promote:
+  select:
+    name: Select a verified release on main
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - name: Promote the candidate to a stable Latest release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Verify the reviewed release before changing Latest
+        if: inputs.tag != '' || inputs.rollback
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import re
-          import sys
-          import urllib.request
+          ACTION: ${{ inputs.rollback && 'rollback' || 'promote' }}
+        run: python scripts/restore_release.py "$ACTION" --tag "$TAG"
 
-          repo = os.environ["GITHUB_REPOSITORY"]
-          token = os.environ["GITHUB_TOKEN"]
-          tag = os.environ["TAG"].strip()
-          if not re.fullmatch(r"candidate-\d{4}\.\d{2}\.\d{2}-\d+-\d+", tag):
-              sys.exit(f"Refusing to promote a non-candidate tag: {tag}")
-          headers = {
-              "Authorization": "Bearer " + token,
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "Routing-Promote/1",
-          }
-
-          def call(method, url, data=None):
-              request = urllib.request.Request(
-                  url, data=json.dumps(data).encode() if data is not None else None,
-                  headers=headers, method=method)
-              with urllib.request.build_opener().open(request, timeout=30) as response:
-                  payload = response.read()
-              return json.loads(payload) if payload else None
-
-          base = f"https://api.github.com/repos/{repo}"
-          release = call("GET", base + f"/releases/tags/{tag}")
-          if not release.get("prerelease"):
-              sys.exit(f"Release {tag} is not a pre-release candidate; nothing to promote.")
-          updated = call("PATCH", base + f"/releases/{release['id']}", {
-              "prerelease": False,
-              "make_latest": "true",
-          })
-          print(f"Promoted {updated['tag_name']} as Latest: {updated['html_url']}")
-          PY
+  mirrors:
+    needs: select
+    permissions:
+      contents: write
+      actions: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/mirrors.yml
+    with:
+      tag: ${{ inputs.tag }}
