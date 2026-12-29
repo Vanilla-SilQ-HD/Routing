@@ -738,23 +738,25 @@ def build(args: Any) -> None:
             raise BuildError(f"Cannot cache every service input: {service_errors}")
         logger.info("All required public inputs cached and hashed. No compilation performed.")
         return
-    if service_errors:
-        if args.offline:
-            raise BuildError(f"Offline replay is missing service inputs: {sorted(service_errors)}")
+    if service_errors and args.offline:
+        raise BuildError(f"Offline replay is missing service inputs: {sorted(service_errors)}")
+    if registry_ids & service_errors.keys():
+        raise BuildError(f"Registry IP download failed: {service_errors}")
+    udp_ids = {source["id"] for source in service_config["protocols"]["sources"]}
+    udp_errors = {key: error for key, error in service_errors.items() if key in udp_ids}
+    ip_errors = {key: error for key, error in service_errors.items() if key not in udp_ids}
+    max_stale_hours = policy["validation"]["max_service_stale_hours"]
+    if ip_errors:
         try:
-            if registry_ids & service_errors.keys():
-                raise ValueError(f"registry IP sources failed: {sorted(registry_ids & service_errors.keys())}")
-            service_networks, service_manifest = restore_services(previous, service_config, policy["validation"]["max_service_stale_hours"])
+            service_networks, service_manifest = restore_services(previous, service_config, max_stale_hours)
         except ValueError as exc:
-            raise BuildError(f"Service download failed and stale fallback is unavailable: {service_errors}; {exc}") from exc
-        service_manifest["validation"]["fetch_errors"] = service_errors
+            raise BuildError(f"Service download failed and stale fallback is unavailable: {ip_errors}; {exc}") from exc
+        service_manifest["validation"]["fetch_errors"] = ip_errors
     else:
         service_networks, service_manifest = prepare_services(fetched, service_config, previous)
-    for key in service_config["protocols"]["sources"]:
-        if key["id"] in service_errors:
-            service_errors[key["id"]] = "UDP fallback: " + service_errors[key["id"]].removeprefix("UDP fallback: ")
-    # UDP sources have their own baseline, so adding one never weakens the shared IP set's checks.
-    udp_sources, udp_validation = prepare_udp_sources(fetched, service_config["protocols"], policy["validation"], previous, service_errors)
+    udp_sources, udp_validation = prepare_udp_sources(
+        fetched, service_config["protocols"], service_config["validation"], previous, udp_errors, max_stale_hours=max_stale_hours
+    )
     udp_networks = normalize_networks(n for source in udp_sources for n in (ipaddress.ip_network(p) for p in source["prefixes"]))
     psl = PublicSuffixes(fetched[psl_source["id"]][0].read_text(encoding="utf-8-sig"))
     if psl.count < psl_source["min_entries"]:
@@ -1065,7 +1067,6 @@ def build(args: Any) -> None:
             "sources": stats,
             "public_suffix_list": dict(fetched[psl_source["id"]][1], parsed_rules=psl.count),
             "service_networks": service_manifest,
-            # Published as a separate dataset, but kept inside service_networks so the manifest carries the same source audit.
             "service_udp": {
                 "sources": udp_sources,
                 "validation": udp_validation,

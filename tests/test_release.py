@@ -1,4 +1,5 @@
 import copy
+import datetime as dt
 import hashlib
 import sys
 import tempfile
@@ -313,26 +314,33 @@ class ReleaseTests(unittest.TestCase):
             verify_candidate(self.candidate, self.root, self.commit)
 
     def test_stale_service_fallback_requires_complete_evidence(self):
-        validation = self.manifest["service_networks"]["validation"]
-        validation.update(
-            {
+        now = dt.datetime.now(dt.UTC)
+        self.manifest["built_at"] = (now - dt.timedelta(hours=2)).isoformat()
+        for section, source in (("service_networks", "telegram"), ("service_udp", "discord-voice")):
+            original = self.manifest[section]["validation"]
+            restored = {
                 "baseline": "previous-service-data-stale",
-                "restored_from_built_at": "2026-11-06T10:00:00+00:00",
+                "warnings": [],
+                "restored_from_built_at": (now - dt.timedelta(hours=4)).isoformat(),
                 "stale_hours": 2,
-                "fetch_errors": {"telegram": "timeout"},
+                "fetch_errors": {source: "timeout"},
             }
-        )
-        self.write_manifest()
-        self.assertEqual(verify_candidate(self.candidate, self.root, self.commit), self.manifest)
-        validation["fetch_errors"] = {}
-        self.write_manifest()
-        with self.assertRaises(PublishError):
-            verify_candidate(self.candidate, self.root, self.commit)
-        validation["fetch_errors"] = {"telegram": "timeout"}
-        validation["stale_hours"] = 25
-        self.write_manifest()
-        with self.assertRaises(PublishError):
-            verify_candidate(self.candidate, self.root, self.commit)
+            self.manifest[section]["validation"] = restored
+            self.write_manifest()
+            self.assertEqual(verify_candidate(self.candidate, self.root, self.commit), self.manifest)
+            for change in (
+                {"fetch_errors": {}},
+                {"baseline": "previous-service-build"},
+                {"stale_hours": 25},
+                {"restored_from_built_at": None},
+                {"restored_from_built_at": (now - dt.timedelta(hours=25)).isoformat(), "stale_hours": 23},
+            ):
+                with self.subTest(section=section, change=change):
+                    self.manifest[section]["validation"] = dict(restored, **change)
+                    self.write_manifest()
+                    with self.assertRaises(PublishError):
+                        verify_candidate(self.candidate, self.root, self.commit)
+            self.manifest[section]["validation"] = original
 
     def test_first_build_can_publish_to_a_new_repository(self):
         self.manifest["validation"] = validate_previous(None, [], 3, {})
