@@ -1,9 +1,14 @@
 # Routing
 
-Rule sets for sing-box and AWG Manager. Route selected sites that are unavailable from Russia through a VPN and send other traffic directly.
+Rules for AWG Manager and sing-box. Send selected sites and services through your VPN and keep other traffic on the direct connection.
 
-[Setup (RU)](docs/USER_GUIDE.md) · [Download](https://github.com/Vanilla-SilQ-HD/Routing/releases/latest) · [Status and lookup](https://vanilla-silq-hd.github.io/Routing/) · [Русский](README.md)
+**[Set up](https://vanilla-silq-hd.github.io/Routing/)** · [Check a route](https://vanilla-silq-hd.github.io/Routing/#lookup) · [Downloads](https://github.com/Vanilla-SilQ-HD/Routing/releases/latest)
 
-Use sing-box 1.14+ with a working VPN. Import an [AWG Manager preset](https://vanilla-silq-hd.github.io/Routing/presets.user.json) or start with the sing-box [client](examples/singbox-client.json) or [router](examples/singbox-router.json) example.
+[AWG Manager presets](https://vanilla-silq-hd.github.io/Routing/presets.user.json) · [sing-box client](examples/singbox-client.json) · [Router](examples/singbox-router.json) · [Русский](README.md)
 
-[Build](docs/BUILD.md) · [Sources](docs/IP-COVERAGE.md#источники-и-лицензии) · [Code license](LICENSE) · [Data license](LICENSE-DATA)
+<details>
+<summary>Project details</summary>
+
+[Build](docs/BUILD.md) · [Report](https://vanilla-silq-hd.github.io/Routing/report.html) · [Sources](docs/IP-COVERAGE.md#источники-и-лицензии) · [Code license](LICENSE) · [Data license](LICENSE-DATA)
+
+</details>

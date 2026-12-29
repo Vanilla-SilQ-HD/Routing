@@ -1,0 +1,120 @@
+:root {
+  color-scheme: light;
+  --ink: #162033;
+  --muted: #56657a;
+  --line: #d7dfe9;
+  --panel: #f3f6fa;
+  --blue: #2050d1;
+  --green: #057550;
+  --paper: #fff;
+  font: 16px/1.5 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+body, h1, h2, p, fieldset, legend, ol { margin: 0; padding: 0 }
+[hidden] { display: none !important }
+a, .link { text-decoration: none; color: var(--blue) }
+a:hover, .link:hover, summary:hover { text-decoration: underline; text-underline-offset: .23em }
+button, input, select, textarea { font: inherit; color: inherit; border: 0; margin: 0; padding: 0; background: transparent }
+button, select, summary { cursor: pointer }
+:focus-visible, .switch input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: 3px }
+.wrap { width: min(1056px, 90%); margin-inline: auto }
+header { border-bottom: 1px solid var(--line) }
+.bar, .brand, nav, footer, .actions, .choice, .switch, .search, .final, li { display: flex; align-items: center }
+.bar { justify-content: space-between; gap: 24px; min-height: 78px }
+.brand { color: var(--ink); font-size: 23px; font-weight: 720; letter-spacing: -.8px; gap: 9px }
+.brand svg { color: var(--blue) }
+.brand:hover, nav a:hover, .primary:hover { text-decoration: none }
+nav { gap: 36px; align-self: stretch }
+nav a, .github, footer a { color: var(--muted); font-weight: 500; font-size: 15px }
+nav a { display: flex; align-items: center; border-bottom: 2px solid transparent; padding-top: 2px }
+nav a:hover, nav [aria-current] { color: var(--blue); border-color: currentColor }
+.github { margin-left: 32px }
+main { padding-block: clamp(42px, 6vw, 78px) 56px }
+h1 { font-size: clamp(34px, 4.7vw, 56px); font-weight: 680; letter-spacing: -.045em; line-height: 1.1; text-wrap: balance }
+.lead { font-size: clamp(16px,1.8vw,20px); margin-top: 14px; color: var(--muted) }
+.layout { display: grid; grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr); gap: clamp(38px, 8vw, 104px); margin-top: 44px; align-items: start }
+fieldset { border: 0; min-width: 0; margin-bottom: 24px }
+legend, label, summary, .actions, .settings > a, aside > a { font-size: 15px; font-weight: 600 }
+label, legend { display: block; margin-bottom: 9px }
+.switch { background: var(--panel); border: 1px solid var(--line); padding: 4px; border-radius: 12px }
+.switch label { flex: 1; position: relative; margin: 0; cursor: pointer }
+.switch input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.switch span { display: block; text-align: center; color: var(--muted); border-radius: 8px; padding: 10px 0 }
+.switch input:checked + span { background: var(--paper); color: var(--blue); box-shadow: 0 1px 5px #13295222 }
+select, input[type=search], textarea { width: 100%; padding: 12px 14px; border: 1px solid #b9c5d5; border-radius: 9px; background: var(--paper); min-width: 0 }
+select { text-overflow: ellipsis }
+.hint, .help, aside p, details p, footer, details a { font-size: 14px; color: var(--muted) }
+.hint { margin-top: 8px }
+.choice { gap: 10px; margin: 22px 0 0; cursor: pointer; flex-wrap: wrap }
+.choice input { width: 19px; height: 19px; accent-color: var(--blue); cursor: pointer }
+.choice span { color: var(--muted); font-size: 14px; font-weight: 400 }
+.actions { gap: 22px; margin-top: 26px; flex-wrap: wrap }
+.primary { display: inline-flex; gap: 16px; align-items: center; justify-content: center; padding: 13px 22px; border-radius: 9px; font-weight: 600; color: white; background: #2050d1; font-size: 15px }
+.primary:hover { background: #153faf }
+.link { font-weight: 600; min-height: 44px }
+.help { margin-block: 16px 10px }
+summary { color: var(--blue); padding-block: 6px }
+details p { margin-block: 10px }
+code, pre, textarea { font: 13px/1.55 ui-monospace, Consolas, monospace; overflow-wrap: anywhere }
+pre { padding: 14px; max-height: 320px; background: var(--panel); border-radius: 8px; overflow: auto }
+textarea { min-height: 96px }
+#feedback { color: var(--green); margin-block: 8px; font-size: 14px }
+aside { background: var(--panel); border-radius: 18px; padding: 30px 34px 24px; min-width: 0 }
+h2 { font-size: 23px; letter-spacing: -.03em; line-height: 1.25; font-weight: 650 }
+aside > p { margin-block: 8px 20px; max-width: 42ch }
+ol { list-style: none; counter-reset: row; position: relative }
+li { counter-increment: row; gap: 14px; min-height: 46px; position: relative; padding-block: 7px; font-size: 15px }
+li:not(:last-child)::after { content: ""; position: absolute; top: 50%; left: 13px; height: 100%; width: 2px; background: var(--line) }
+li::before { content: counter(row); display: grid; place-items: center; z-index: 1; min-width: 26px; height: 26px; font-size: 13px; font-weight: 600; background: var(--paper); border: 1px solid var(--line); border-radius: 50% }
+li strong, .final strong { margin-left: auto; font-size: 14px; font-weight: 650 }
+.vpn { color: var(--blue) }
+.direct { color: var(--green) }
+.final { padding: 16px 0 12px; margin-top: 12px; border-top: 1px solid var(--line); font-size: 15px; color: var(--muted) }
+.options { margin-top: 6px }
+.options summary { font-size: 14px }
+.options .choice { margin-top: 12px }
+.search { gap: 10px }
+#lookup-profile { margin-bottom: 24px }
+#lookup-result:not(:empty) { margin-top: 24px; border-block: 1px solid var(--line); padding-block: 18px }
+#sample-result { margin-block: 20px }
+#lookup-result, #sample-result { overflow-wrap: anywhere }
+.result { font-size: 22px; font-weight: 650 }
+.result + p, .match { margin-top: 7px; color: var(--muted); font-size: 14px }
+.match code { color: var(--ink) }
+footer { border-top: 1px solid var(--line); padding-block: 24px 32px; gap: 24px; flex-wrap: wrap }
+footer span { margin-right: auto }
+footer a { font-size: inherit }
+@media (max-width: 880px) {
+  .layout { gap: 28px }
+  aside { padding: 24px 20px }
+  .actions { gap: 4px 14px }
+  .primary { padding-inline: 16px }
+  .choice { gap: 8px }
+}
+@media (max-width: 760px) {
+  .wrap { width: min(92%, 540px) }
+  .layout { grid-template-columns: minmax(0,1fr); margin-top: 30px; gap: 24px }
+  .bar { flex-wrap: wrap; gap: 0; padding-top: 14px }
+  nav { order: 3; width: 100%; gap: 26px; margin-top: 8px }
+  nav a { min-height: 48px; font-size: 14px }
+  main { padding-block: 32px 38px }
+  h1 { font-size: clamp(24px, 7.8vw, 40px) }
+  .lead { margin-top: 10px }
+  footer { gap: 12px 18px }
+  footer span { width: 100% }
+  li { gap: 10px }
+}
+@media (max-width: 380px) {
+  .choice span { width: 100%; margin-left: 27px }
+  .search { flex-wrap: wrap }
+  .actions .primary, .search button { width: 100% }
+  nav { justify-content: space-between; gap: 8px }
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --ink: #eef3fb; --paper: #101623; --panel: #1b2537; --muted: #b6c3d6; --line: #34425b; --blue: #91b6ff; --green: #68d9b2 }
+  select, input[type=search], textarea { border-color: #55647c }
+  .primary { background: #275bdc }
+  .primary:hover { background: #3166e8 }
+}

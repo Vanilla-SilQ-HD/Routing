@@ -1,4 +1,4 @@
-"""Measure sing-box RSS while loading local rule sets, without inbounds."""
+"""Measure sing-box startup time and RSS while loading local rule sets, without inbounds."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def measure(executable: Path, rulesets: list[Path], seconds: float) -> dict[str,
         config.write_text(
             json.dumps(
                 {
-                    "log": {"level": "warn"},
+                    "log": {"level": "info"},
                     "outbounds": [{"type": "direct", "tag": "direct"}],
                     "route": {
                         "rule_set": [
@@ -74,16 +74,20 @@ def measure(executable: Path, rulesets: list[Path], seconds: float) -> dict[str,
             ),
             encoding="utf-8",
         )
-        process = subprocess.Popen([str(executable), "run", "--config", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        log = Path(temporary) / "sing-box.log"
         peak = 0
+        startup_ms: int | None = None
         started = time.monotonic()
+        with log.open("wb") as stream:
+            process = subprocess.Popen([str(executable), "run", "--config", str(config)], stdout=stream, stderr=subprocess.STDOUT)
         try:
             while time.monotonic() - started < seconds:
                 if process.poll() is not None:
-                    error_output = process.stderr.read() if process.stderr is not None else "unknown error"
-                    raise RuntimeError("sing-box exited: " + error_output)
+                    raise RuntimeError("sing-box exited: " + log.read_text(encoding="utf-8", errors="replace"))
                 peak = max(peak, rss_bytes(process))
-                time.sleep(0.1)
+                if startup_ms is None and b"sing-box started" in log.read_bytes():
+                    startup_ms = round((time.monotonic() - started) * 1000)
+                time.sleep(0.01 if startup_ms is None else 0.1)
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -92,9 +96,8 @@ def measure(executable: Path, rulesets: list[Path], seconds: float) -> dict[str,
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
-            if process.stderr is not None:
-                process.stderr.close()
         return {
+            "startup_ms": startup_ms,
             "max_rss_bytes": peak,
             "seconds": round(time.monotonic() - started, 2),
             "rule_sets": [{"path": str(path.resolve()), "bytes": path.stat().st_size} for path in rulesets],

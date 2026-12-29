@@ -19,7 +19,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from routing.datasets import DATASETS
-from routing.domain_shards import write_domain_shards
+from routing.site import prepare_start
 
 CORE_FILES = (
     "status.json",
@@ -71,7 +71,7 @@ def prepare_pages(build_dir: Path, output_dir: Path) -> None:
     """Copy build artifacts to the Pages output directory.
 
     Always publishes:
-      - report.html as index.html
+      - setup and lookup at index.html, complete build report at report.html
       - status.json, updated.json, manifest.json
       - domain-changes.json, catalog.json, presets.user.json
       - All .srs files listed in routing.datasets.DATASETS
@@ -80,7 +80,7 @@ def prepare_pages(build_dir: Path, output_dir: Path) -> None:
     """
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copy2(build_dir / "report.html", output_dir / "index.html")
+    shutil.copy2(build_dir / "report.html", output_dir / "report.html")
     for name in CORE_FILES:
         shutil.copy2(build_dir / name, output_dir / name)
 
@@ -95,9 +95,7 @@ def prepare_pages(build_dir: Path, output_dir: Path) -> None:
         if src.is_file():
             shutil.copy2(src, output_dir / name)
 
-    # Full rules are too large for the dashboard payload. Publish small, cacheable
-    # shards so a lookup downloads only the relevant prefix.
-    write_domain_shards(build_dir / "blocked-domains.json", output_dir / "domains")
+    prepare_start(build_dir, output_dir)
     _publish_monitoring(build_dir, output_dir)
 
 
