@@ -160,26 +160,47 @@ def intersection_size(left: Iterable[Any], right: Iterable[Any]) -> int:
     )
 
 
-def validate_previous_services(previous: dict[str, Any] | None, sources: list[dict[str, Any]], policy: dict[str, Any]) -> dict[str, Any]:
-    previous = previous.get("service_networks") if previous else None
-    if previous is None:
-        return {"baseline": "first-service-build", "warnings": []}
-    old_sources = {source["id"]: source for source in previous["sources"]}
-    if set(old_sources) != {source["id"] for source in sources}:
+def _matching_sources(snapshot: dict[str, Any], sources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    entries = snapshot.get("sources") if isinstance(snapshot, dict) else None
+    if not isinstance(entries, list) or not all(isinstance(s, dict) and isinstance(s.get("id"), str) for s in entries):
+        raise ServiceNetworkError("Invalid service source snapshot")
+    old_sources = {source["id"]: source for source in entries}
+    if len(old_sources) != len(entries) or len(old_sources) != len(sources) or set(old_sources) != {source["id"] for source in sources}:
         raise ServiceNetworkError("Service source composition changed; explicit baseline review required")
     for current in sources:
         old = old_sources[current["id"]]
-        if old["url"] != current["url"]:
+        if old.get("url") != current["url"]:
             raise ServiceNetworkError("Service source URL changed; explicit baseline review required")
+        prefixes = old.get("prefixes")
+        if not isinstance(prefixes, list) or not prefixes or not all(isinstance(n, str) for n in prefixes):
+            raise ServiceNetworkError(f"Missing or invalid service prefixes: {current['id']}")
+    return old_sources
+
+
+def validate_previous_services(
+    previous: dict[str, Any] | None, sources: list[dict[str, Any]], policy: dict[str, Any], *, section: str = "service_networks"
+) -> dict[str, Any]:
+    if previous is None or section not in previous:
+        return {"baseline": "first-service-build", "warnings": []}
+    old_sources = _matching_sources(previous[section], sources)
+    for current in sources:
+        old = old_sources[current["id"]]
         before = [ipaddress.ip_network(n) for n in old["prefixes"]]
         after = [ipaddress.ip_network(n) for n in current["prefixes"]]
         for version in (4, 6):
             left, right = ([n for n in group if n.version == version] for group in (before, after))
+            if not left and not right:
+                continue
             size = sum(n.num_addresses for n in left)
             new_size = sum(n.num_addresses for n in right)
             intersection = intersection_size(left, right)
             # Coverage changes catch same-count swaps, not just prefix-count drift.
-            if not size or size - intersection > size * policy["max_drop_fraction"] or new_size - intersection > size * policy["max_growth_fraction"]:
+            if (
+                not size
+                or not new_size
+                or size - intersection > size * policy["max_drop_fraction"]
+                or new_size - intersection > size * policy["max_growth_fraction"]
+            ):
                 raise ServiceNetworkError(f"Unexpected IPv{version} service coverage change: {current['id']}")
         before_count, after_count = len(before), len(after)
         if not (before_count * (1 - policy["max_drop_fraction"]) <= after_count <= before_count * (1 + policy["max_growth_fraction"])):
@@ -235,30 +256,70 @@ def parse_ripe_source(source: dict[str, Any], fetched: dict[str, tuple[Path, dic
     return networks, dict(parsed, asn=source["asn"], snapshot_at=data["query_time"], identity=dict(identity_metadata, holder=identity["holder"]))
 
 
+def service_snapshot_age(origin: str | None, built_at: str | None, max_stale_hours: float, *, now: dt.datetime | None = None) -> float:
+    """Measure from the last successful validation, even across consecutive failed downloads."""
+    if not isinstance(origin, str) or not isinstance(built_at, str):
+        raise ServiceNetworkError("Missing service snapshot timestamp")
+    try:
+        start = dt.datetime.fromisoformat(origin)
+        built = dt.datetime.fromisoformat(built_at)
+    except ValueError as exc:
+        raise ServiceNetworkError("Invalid service snapshot timestamp") from exc
+    end = now or dt.datetime.now(dt.UTC)
+    if start.tzinfo is None or built.tzinfo is None or end.tzinfo is None or not start <= built <= end:
+        raise ServiceNetworkError("Service snapshot timestamps are inconsistent or in the future")
+    age = (end - start).total_seconds() / 3600
+    if age > max_stale_hours:
+        raise ServiceNetworkError("Previous complete service set is too old for stale fallback")
+    return round(age, 2)
+
+
+def _restored_validation(previous: dict[str, Any], section: str, max_stale_hours: float, now: dt.datetime | None) -> dict[str, Any]:
+    validation = previous[section].get("validation", {})
+    if not isinstance(validation, dict):
+        raise ServiceNetworkError("Invalid service snapshot validation")
+    # A successful conditional request confirms freshness even if fetched_at is much older.
+    origin = previous.get("built_at")
+    if validation.get("baseline") == "previous-service-data-stale" or validation.get("fetch_errors"):
+        origin = validation.get("restored_from_built_at")
+    age = service_snapshot_age(origin, previous.get("built_at"), max_stale_hours, now=now)
+    return {"baseline": "previous-service-data-stale", "warnings": [], "restored_from_built_at": origin, "stale_hours": age}
+
+
 def prepare_udp_sources(
     fetched: dict[str, tuple[Path, dict[str, Any]]],
     config: dict[str, Any],
     policy: dict[str, Any],
     previous: dict[str, Any] | None,
     fetch_errors: dict[str, str],
+    *,
+    max_stale_hours: float,
+    now: dt.datetime | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Networks of rule JSON files, limited to UDP-only rules; they have their own source baseline."""
-    previous_udp: dict[str, Any] = (previous or {}).get("service_udp") or {}
+    """Validate UDP sources independently of the unqualified IP sets."""
+    old_sources = {}
+    if fetch_errors:
+        if not previous or not isinstance(previous.get("service_udp"), dict):
+            raise ServiceNetworkError(f"UDP service sources unavailable without a previous snapshot: {sorted(fetch_errors)}")
+        old_sources = _matching_sources(previous["service_udp"], config["sources"])
     stats = []
     for source in config["sources"]:
         if source["id"] in fetched:
             path, fetched_metadata = fetched[source["id"]]
             _, parsed = parse_networks(path, source)
-        elif source["id"] in fetch_errors and previous_udp.get("sources"):
+        elif source["id"] in fetch_errors:
             # Legacy snapshots contain only prefixes and cannot safely restore port restrictions.
-            fetched_metadata = next((s for s in previous_udp["sources"] if s.get("id") == source["id"] and s.get("url") == source["url"]), {})
-            if not fetched_metadata:
-                raise ServiceNetworkError(f"No matching UDP snapshot for {source['id']}")
+            fetched_metadata = old_sources[source["id"]]
             _, parsed = _parse_udp_source(source, fetched_metadata.get("rules"))
+            if parsed["prefixes"] != fetched_metadata.get("prefixes"):
+                raise ServiceNetworkError(f"UDP snapshot rules do not match previous coverage: {source['id']}")
         else:
             raise ServiceNetworkError(f"UDP service source is unavailable: {source['id']}")
         stats.append(dict(fetched_metadata, **parsed, service=source["service"], description=source["description"], reference=source["reference"]))
-    return stats, dict(validate_previous_services(previous_udp, stats, policy), fetch_errors=dict(fetch_errors))
+    validation = validate_previous_services(previous, stats, policy, section="service_udp")
+    if fetch_errors and previous:
+        validation = _restored_validation(previous, "service_udp", max_stale_hours, now)
+    return stats, dict(validation, fetch_errors=dict(fetch_errors))
 
 
 def prepare_services(
@@ -288,31 +349,19 @@ def restore_services(
 ) -> tuple[list[Any], dict[str, Any]]:
     if not previous or not isinstance(previous.get("service_networks"), dict):
         raise ServiceNetworkError("Service download failed and no previous complete service set is available")
-    previous_services = previous["service_networks"]
-    built_at = dt.datetime.fromisoformat(previous["built_at"])
-    current_time = now or dt.datetime.now(dt.UTC)
-    age = (current_time - built_at).total_seconds() / 3600
-    if not 0 <= age <= max_stale_hours:
-        raise ServiceNetworkError("Previous complete service set is too old for stale fallback")
-    old_sources = {source["id"]: source for source in previous_services.get("sources", [])}
-    if set(old_sources) != {source["id"] for source in config["sources"]}:
-        raise ServiceNetworkError("Service source composition changed; stale fallback is forbidden")
+    validation = _restored_validation(previous, "service_networks", max_stale_hours, now)
+    old_sources = _matching_sources(previous["service_networks"], config["sources"])
     all_networks, stats = [], []
     for source in config["sources"]:
         old = old_sources[source["id"]]
-        if old.get("url") != source["url"]:
-            raise ServiceNetworkError("Service source URL changed; stale fallback is forbidden")
-        networks, _ = parse_networks(None, source, values=old["prefixes"])
+        # Source limits apply before adjacent networks are collapsed into fewer, larger prefixes.
+        raw = old.get("raw_prefixes", old["prefixes"])
+        if not isinstance(raw, list):
+            raise ServiceNetworkError(f"Invalid raw service prefixes: {source['id']}")
+        networks, parsed = parse_networks(None, source, values=raw)
+        if parsed["prefixes"] != old["prefixes"]:
+            raise ServiceNetworkError(f"Service snapshot does not match previous coverage: {source['id']}")
         all_networks.extend(networks)
         stats.append(old)
     networks = normalize_networks(all_networks)
-    return networks, {
-        "sources": stats,
-        "validation": {
-            "baseline": "previous-service-data-stale",
-            "warnings": [],
-            "restored_from_built_at": previous["built_at"],
-            "stale_hours": round(age, 2),
-        },
-        "output": coverage(networks),
-    }
+    return networks, {"sources": stats, "validation": validation, "output": coverage(networks)}

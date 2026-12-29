@@ -26,6 +26,7 @@ from routing.datasets import DATASET_NAMES
 from routing.github import GitHub as GitHubClient
 from routing.github import GitHubError
 from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
+from routing.networks import ServiceNetworkError, service_snapshot_age
 from routing.util import file_sha256 as sha256
 from routing.util import json_bytes
 
@@ -114,6 +115,31 @@ def verify_compiler(compiler: Any, lock: dict[str, Any]) -> None:
         raise PublishError("Compiler validation is missing or failed")
 
 
+def verify_service_snapshot(service: dict[str, Any], built_at: str, max_stale_hours: float) -> None:
+    validation = service.get("validation")
+    if not isinstance(validation, dict) or validation.get("warnings") != []:
+        raise PublishError("Service snapshot validation is missing or has unresolved warnings")
+    baseline = validation.get("baseline")
+    errors = validation.get("fetch_errors", {})
+    if baseline in {"first-service-build", "previous-service-build"} and errors == {}:
+        return
+    age = validation.get("stale_hours")
+    if (
+        baseline != "previous-service-data-stale"
+        or not isinstance(errors, dict)
+        or not errors
+        or not isinstance(age, int | float)
+        or isinstance(age, bool)
+        or not 0 <= age <= max_stale_hours
+    ):
+        raise PublishError("Invalid service baseline or incomplete fallback evidence")
+    # The snapshot may have expired between compilation and publication.
+    try:
+        service_snapshot_age(validation.get("restored_from_built_at"), built_at, max_stale_hours)
+    except ServiceNetworkError as exc:
+        raise PublishError(str(exc)) from exc
+
+
 def verify_candidate(directory: Path, root: Path, commit: str, *, allow_initial_baseline: bool = False, allow_offline: bool = False) -> dict[str, Any]:
     if {p.name for p in directory.iterdir()} != BUILD_FILES | {"SHA256SUMS"}:
         raise PublishError("Unexpected build artifact inventory")
@@ -169,22 +195,13 @@ def verify_candidate(directory: Path, root: Path, commit: str, *, allow_initial_
         or service_output["srs_bytes"] != (directory / "blocked-services-ip.srs").stat().st_size
     ):
         raise PublishError("Unexpected service network counts or binary size")
-    verify_compiler(service.get("compiler"), lock)
-    service_validation = service.get("validation", {})
-    if (
-        not isinstance(service_validation, dict)
-        or service_validation.get("baseline") not in {"first-service-build", "previous-service-build", "previous-service-data-stale"}
-        or service_validation.get("warnings") != []
-    ):
-        raise PublishError("Service networks have an unknown baseline or unresolved validation warnings")
-    if service_validation["baseline"] == "previous-service-data-stale":
-        policy = json.loads((root / "config/policy.json").read_text(encoding="utf-8"))
-        if (
-            not service_validation.get("fetch_errors")
-            or not service_validation.get("restored_from_built_at")
-            or not 0 <= service_validation.get("stale_hours", -1) <= policy["validation"]["max_service_stale_hours"]
-        ):
-            raise PublishError("Stale service fallback is missing its evidence or exceeds the time limit")
+    udp = manifest.get("service_udp")
+    if not isinstance(udp, dict):
+        raise PublishError("UDP service snapshot is missing")
+    policy = json.loads((root / "config/policy.json").read_text(encoding="utf-8"))
+    for snapshot in (service, udp):
+        verify_compiler(snapshot.get("compiler"), lock)
+        verify_service_snapshot(snapshot, manifest["built_at"], policy["validation"]["max_service_stale_hours"])
     registry = manifest.get("registry_ip")
     if not isinstance(registry, dict):
         raise PublishError("Registry IP evidence is missing")

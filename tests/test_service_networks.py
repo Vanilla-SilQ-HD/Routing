@@ -209,24 +209,64 @@ class ServiceNetworkTests(unittest.TestCase):
             with self.subTest(change=replacements), self.assertRaises(ServiceNetworkError):
                 validate_previous_services(old, changed, self.config["validation"])
 
-    def test_udp_source_has_its_own_baseline_and_keeps_previous_snapshot_on_failure(self):
-        discord = json.loads((ROOT / "config/service-networks.json").read_text())["protocols"]
-        source = discord["sources"][0]
-        _, normal = prepare_udp_sources({"discord-voice": (self.input, {})}, {**discord, "sources": []}, self.config["validation"], None, {})
-        self.assertEqual(normal, {"baseline": "first-service-build", "warnings": [], "fetch_errors": {}})
-        prefixes = [f"66.22.{n}.192/26" for n in range(12)]
+    def udp_snapshot(self, previous=None, *, subnet=22, timeout=False, now=None):
+        config = self.config["protocols"]
+        source = config["sources"][0]
+        prefixes = [f"66.{subnet}.{n}.192/26" for n in range(12)]
         rules = [{"network": "udp", "ip_cidr": prefixes, "port_range": ["50000:50099"]}]
-        snapshot = dict(normal, id=source["id"], url=source["url"], prefixes=prefixes, rules=rules)
-        previous = {"service_udp": {"sources": [snapshot]}}
-        stats, validation = prepare_udp_sources({}, discord, self.config["validation"], previous, {source["id"]: "timeout"})
-        self.assertEqual(stats[0]["prefixes"], prefixes)
-        self.assertEqual(stats[0]["rules"], rules)
-        self.assertEqual(validation["fetch_errors"], {source["id"]: "timeout"})
-        del snapshot["rules"]
+        self.input.write_text(json.dumps({"rules": rules}), encoding="utf-8")
+        metadata = {"id": source["id"], "url": source["url"], "sha256": "a" * 64, "fetched_at": "2026-10-01T10:00:00Z", "not_modified": True}
+        fetched = {} if timeout else {source["id"]: (self.input, metadata)}
+        errors = {source["id"]: "timeout"} if timeout else {}
+        sources, validation = prepare_udp_sources(fetched, config, self.config["validation"], previous, errors, max_stale_hours=24, now=now)
+        return {"sources": sources, "validation": validation}
+
+    def test_udp_compares_the_previous_ipv4_only_snapshot_independently(self):
+        previous, _ = self.baseline()
+        first = self.udp_snapshot(previous)
+        self.assertEqual(first["validation"]["baseline"], "first-service-build")
+        previous["service_udp"] = first
+        self.assertEqual(self.udp_snapshot(previous)["validation"]["baseline"], "previous-service-build")
+        with self.assertRaisesRegex(ServiceNetworkError, "IPv4 service coverage"):
+            self.udp_snapshot(previous, subnet=23)
+        first["sources"][0]["url"] = "https://different.example/voice"
+        with self.assertRaisesRegex(ServiceNetworkError, "URL changed"):
+            self.udp_snapshot(previous)
+
+    def test_udp_fallback_preserves_the_original_snapshot_and_expires(self):
+        start = dt.datetime(2026, 11, 6, tzinfo=dt.UTC)
+        first = self.udp_snapshot()
+        previous = {"built_at": start.isoformat(), "service_udp": first}
+        restored = self.udp_snapshot(previous, timeout=True, now=start + dt.timedelta(hours=20))
+        self.assertEqual(restored["sources"], first["sources"])
+        self.assertEqual(restored["validation"]["fetch_errors"], {"discord-voice": "timeout"})
+        self.assertEqual(restored["validation"]["baseline"], "previous-service-data-stale")
+        previous = {"built_at": (start + dt.timedelta(hours=20)).isoformat(), "service_udp": restored}
+        boundary = self.udp_snapshot(previous, timeout=True, now=start + dt.timedelta(hours=24))
+        self.assertEqual(boundary["validation"]["restored_from_built_at"], start.isoformat())
+        self.assertEqual(boundary["validation"]["stale_hours"], 24)
+        with self.assertRaisesRegex(ServiceNetworkError, "too old"):
+            self.udp_snapshot(previous, timeout=True, now=start + dt.timedelta(hours=24, seconds=1))
+        self.assertEqual(self.udp_snapshot(previous), self.udp_snapshot({"service_udp": first}))
+
+    def test_udp_fallback_requires_intact_rules_and_a_known_origin(self):
+        now = dt.datetime(2026, 11, 6, tzinfo=dt.UTC)
+        previous = {"built_at": now.isoformat(), "service_udp": self.udp_snapshot()}
         with self.assertRaises(ServiceNetworkError):
-            prepare_udp_sources({}, discord, self.config["validation"], previous, {source["id"]: "timeout"})
-        with self.assertRaisesRegex(ServiceNetworkError, "unavailable"):
-            prepare_udp_sources({}, discord, self.config["validation"], None, {})
+            self.udp_snapshot(None, timeout=True, now=now)
+        for field in ("rules", "port_range", "prefixes", "origin"):
+            broken = copy.deepcopy(previous)
+            source = broken["service_udp"]["sources"][0]
+            if field == "rules":
+                del source["rules"]
+            elif field == "port_range":
+                del source["rules"][0]["port_range"]
+            elif field == "prefixes":
+                source["prefixes"].pop()
+            else:
+                broken["service_udp"]["validation"]["fetch_errors"] = {"discord-voice": "previous timeout"}
+            with self.subTest(field=field), self.assertRaises(ServiceNetworkError):
+                self.udp_snapshot(broken, timeout=True, now=now)
 
     def test_lost_ipv6_does_not_hide_behind_unchanged_ipv4(self):
         old, current = self.baseline()
@@ -234,6 +274,8 @@ class ServiceNetworkTests(unittest.TestCase):
         current[0]["prefixes"] = [n for n in current[0]["prefixes"] if ":" not in n]
         with self.assertRaises(ServiceNetworkError):
             validate_previous_services(old, current, self.config["validation"])
+        with self.assertRaises(ServiceNetworkError):
+            validate_previous_services({"service_networks": {"sources": current}}, old["service_networks"]["sources"], self.config["validation"])
 
     def test_required_service_download_failure_never_creates_partial_output(self):
         output = Path(self.temp.name) / "not-published"
@@ -331,6 +373,39 @@ class ServiceNetworkTests(unittest.TestCase):
             restore_services(previous, changed, 24, now=now)
         with self.assertRaises(ServiceNetworkError):
             restore_services(None, config, 24, now=now)
+
+    def test_restored_sources_recheck_raw_limits_and_normalized_coverage(self):
+        previous, sources = self.baseline()
+        now = dt.datetime.now(dt.UTC)
+        previous["built_at"] = now.isoformat()
+        # Telegram's 14 raw networks collapse to 11 prefixes.
+        config = {"sources": [dict(self.source, min_entries=14)]}
+        networks, _ = restore_services(previous, config, 24, now=now)
+        self.assertEqual(networks, self.parse()[0])
+        sources[0]["prefixes"].pop()
+        with self.assertRaisesRegex(ServiceNetworkError, "coverage"):
+            restore_services(previous, config, 24, now=now)
+        del sources[0]["prefixes"]
+        with self.assertRaisesRegex(ServiceNetworkError, "prefixes"):
+            restore_services(previous, config, 24, now=now)
+
+    def test_repeated_service_failures_do_not_renew_the_snapshot(self):
+        previous, _ = self.baseline()
+        config = {"sources": [self.source]}
+        start = dt.datetime(2026, 11, 6, tzinfo=dt.UTC)
+        previous["built_at"] = start.isoformat()
+        later = start + dt.timedelta(hours=20)
+        _, restored = restore_services(previous, config, 24, now=later)
+        previous = {"built_at": later.isoformat(), "service_networks": restored}
+        _, again = restore_services(previous, config, 24, now=start + dt.timedelta(hours=24))
+        self.assertEqual(again["validation"]["restored_from_built_at"], start.isoformat())
+        self.assertEqual(again["validation"]["stale_hours"], 24)
+        with self.assertRaisesRegex(ServiceNetworkError, "too old"):
+            restore_services(previous, config, 24, now=start + dt.timedelta(hours=25))
+        for invalid in (None, "invalid", "2026-11-06T00:00:00", (later + dt.timedelta(minutes=1)).isoformat()):
+            restored["validation"]["restored_from_built_at"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ServiceNetworkError):
+                restore_services(previous, config, 24, now=later + dt.timedelta(hours=1))
 
 
 if __name__ == "__main__":

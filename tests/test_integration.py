@@ -161,13 +161,13 @@ class IntegrationTests(unittest.TestCase):
         self.cache_source(registry, "1.1.1.2/32\n8.8.8.0/24\n")
         self.cache_source(popularity, "1,blocked.example\n2,popular.example\n")
 
-    def build_offline(self):
-        output = self.root / "dist"
+    def build_fixture(self, *, previous=None, offline=True, destination="dist"):
+        output = self.root / destination
         args = argparse.Namespace(
             root=str(self.root),
-            offline=True,
+            offline=offline,
             fetch_only=False,
-            previous=None,
+            previous=previous,
             previous_rules=None,
             output=str(output),
             sing_box=str(COMPILER),
@@ -182,7 +182,7 @@ class IntegrationTests(unittest.TestCase):
     @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
     def test_offline_build_and_release_dry_run(self):
         self.prepare_root()
-        output = self.build_offline()
+        output = self.build_fixture()
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(json.loads((output / "blocked-services-udp.json").read_bytes())["rules"], [])
         ip_probes = {probe["ip"]: probe for probe in json.loads((output / "probes.json").read_text(encoding="utf-8")) if "ip" in probe}
@@ -229,8 +229,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn('"status": "dry-run"', result.stderr)
         self.assertFalse((self.root / "release").exists())
 
-    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
-    def test_discord_voice_matches_only_the_right_network_protocol_and_ports(self):
+    def prepare_voice(self):
         self.prepare_root()
         services = json.loads((self.root / "config/service-networks.json").read_bytes())
         voice = dict(services["sources"][0], id="discord-voice", format="rule-fields", min_ipv6_entries=0)
@@ -241,7 +240,41 @@ class IntegrationTests(unittest.TestCase):
             {"network": "udp", "ip_cidr": ["2.0.1.0/24"], "port_range": ["51000:51099"]},
         ]
         self.cache_source(voice, json.dumps({"version": 2, "rules": rules}))
-        output = self.build_offline()
+        return rules
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_service_failures_restore_only_the_affected_dataset(self):
+        self.prepare_voice()
+        first = self.build_fixture()
+        previous = first / "manifest.json"
+        baseline = json.loads(previous.read_bytes())
+        cached = build.fetch_source
+
+        def fetch(source, cache, offline, network):
+            if source["id"] == failed:
+                raise build.BuildError("timeout")
+            path, metadata = cached(source, cache, offline=True)
+            return path, dict(metadata, etag='"second-build"')
+
+        for failed, stale, fresh in (("discord-voice", "service_udp", "service_networks"), ("service", "service_networks", "service_udp")):
+            with self.subTest(failed=failed), patch.object(build, "fetch_source", side_effect=fetch):
+                result = self.build_fixture(previous=previous, offline=False, destination=failed)
+                manifest = publish_release.verify_candidate(result, self.root, COMMIT)
+                validation = manifest[stale]["validation"]
+                self.assertEqual(validation["baseline"], "previous-service-data-stale")
+                self.assertEqual(validation["restored_from_built_at"], baseline["built_at"])
+                self.assertEqual(validation["fetch_errors"], {failed: "timeout"})
+                self.assertEqual(manifest[stale]["sources"], baseline[stale]["sources"])
+                self.assertEqual(manifest[fresh]["validation"]["baseline"], "previous-service-build")
+                self.assertEqual(manifest[fresh]["sources"][0]["etag"], '"second-build"')
+                self.assertFalse(manifest[fresh]["validation"].get("fetch_errors"))
+                for name in ("blocked-services-ip.srs", "blocked-services-udp.srs"):
+                    self.assertEqual((result / name).read_bytes(), (first / name).read_bytes())
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_discord_voice_matches_only_the_right_network_protocol_and_ports(self):
+        rules = self.prepare_voice()
+        output = self.build_fixture()
         self.assertEqual(json.loads((output / "blocked-services-udp.json").read_bytes())["rules"], rules)
         manifest = json.loads((output / "manifest.json").read_bytes())
         self.assertEqual(manifest["service_udp"]["sources"][0]["rules"], rules)
@@ -312,7 +345,7 @@ class IntegrationTests(unittest.TestCase):
     @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
     def test_previous_baseline_is_restored(self):
         self.prepare_root()
-        output = self.build_offline()
+        output = self.build_fixture()
         manifest_bytes = (output / "manifest.json").read_bytes()
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:
