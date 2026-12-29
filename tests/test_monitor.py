@@ -144,6 +144,70 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(data["vpn_measurement"], "not_performed")
             self.assertTrue((root / "out.html").is_file())
 
+    def test_missing_history_never_replaces_a_previous_observation(self):
+        import tempfile
+
+        from monitor import main
+
+        from routing.errors import RoutingError
+
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            output, html = root / "monitoring.json", root / "monitoring.html"
+            for path in (output, html):
+                path.write_bytes(b"prior report")
+            for options in ([], ["--offline"]):
+                with (
+                    self.subTest(options=options),
+                    patch("monitor.history_source", return_value={"history": [], "history_restored": False}),
+                    patch("monitor.load_compact_domains", return_value=[]),
+                    patch("monitor.run_probe", side_effect=AssertionError("history was not restored")),
+                    patch.object(sys, "argv", ["monitor.py", "--output", str(output), "--html", str(html), *options]),
+                    self.assertRaisesRegex(RoutingError, "history"),
+                ):
+                    main()
+                for path in (output, html):
+                    self.assertEqual(path.read_bytes(), b"prior report")
+
+    def test_fallback_is_scoped_to_the_repository_and_rejects_broken_history(self):
+        from monitor import history_source
+
+        with (
+            patch.dict("os.environ", GITHUB_REPOSITORY="TestOrg/Fork", GITHUB_TOKEN="unused"),
+            patch("monitor.previous_report", return_value=None),
+            patch("monitor.request_json", return_value={"history": []}) as fetch,
+        ):
+            self.assertEqual(history_source(None), {"history": []})
+            fetch.assert_called_once_with("https://testorg.github.io/Fork/monitoring.json")
+            for invalid in ([], {}, {"history": "bad"}, {"history": [None]}, {"history": [{"generated_at": "t"}]}):
+                fetch.return_value = invalid
+                self.assertFalse(history_source("https://host.example/monitoring.json")["history_restored"])
+                fetch.assert_called_with("https://host.example/monitoring.json")
+
+    def test_both_sources_unreachable_cannot_be_mistaken_for_a_first_run(self):
+        import urllib.error
+
+        from monitor import history_source
+
+        with (
+            patch.dict("os.environ", GITHUB_REPOSITORY="TestOrg/Fork", GITHUB_TOKEN="unused"),
+            patch("monitor.previous_report", side_effect=TimeoutError),
+            patch("monitor.request_json", side_effect=urllib.error.HTTPError("https://host.example", 404, "Not Found", {}, None)),
+        ):
+            self.assertFalse(history_source(None)["history_restored"])
+
+    def test_artifact_failure_preserves_a_valid_pages_fallback(self):
+        from monitor import history_source
+
+        pages = {"history": [{"generated_at": "2026-12-29T04:30:00Z", "results": []}]}
+        with (
+            patch.dict("os.environ", GITHUB_REPOSITORY="TestOrg/Fork", GITHUB_TOKEN="unused"),
+            patch("monitor.previous_report", side_effect=TimeoutError),
+            patch("monitor.request_json", return_value=pages),
+        ):
+            self.assertEqual(history_source(None), pages)
+            self.assertTrue(pages.get("history_restored", True))
+
     def test_load_previous_handles_http_errors_from_request(self):
         import io
         import urllib.error
@@ -225,6 +289,54 @@ class MonitorTests(unittest.TestCase):
         candidates = update_stale_candidates(previous, reset, threshold=3)
         self.assertEqual(candidates, [])
         self.assertNotIn("example.com", previous["stale_streaks"])
+
+    def test_repeated_target_counts_once_per_run_and_controls_are_excluded(self):
+        from monitor import update_stale_candidates
+
+        direct = {"target": "example.org", "status": "works_direct"}
+        previous = {"stale_streaks": {"example.org": 1}}
+        self.assertEqual(update_stale_candidates(previous, [direct, direct], 3), [])
+        self.assertEqual(previous["stale_streaks"], {"example.org": 2})
+        for conflict in (dict(direct, expected="Direct"), dict(direct, status="unknown")):
+            previous = {"stale_streaks": {"example.org": 2}}
+            self.assertEqual(update_stale_candidates(previous, [conflict, direct], 3), [])
+            self.assertEqual(previous["stale_streaks"], {})
+
+    def test_rotation_does_not_repeat_fixed_targets_or_direct_controls(self):
+        import json
+        import tempfile
+
+        from monitor import main
+
+        config = {
+            "provider": {"name": "Globalping"},
+            "targets": ["vpn.example", "direct.example"],
+            "direct_targets": ["direct.example"],
+            "rotation": {"source_url": "https://example.org", "sample_size": 4, "stale_threshold": 3},
+        }
+        measured = []
+
+        def observe(_config, target):
+            measured.append(target)
+            return {"target": target, "status": "works_direct"}
+
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            source, output, html = root / "config.json", root / "monitoring.json", root / "monitoring.html"
+            source.write_text(json.dumps(config), encoding="utf-8")
+            args = ["monitor.py", "--config", str(source), "--output", str(output), "--html", str(html)]
+            with (
+                patch.object(sys, "argv", args),
+                patch.dict("os.environ", RUN_MONITOR="true"),
+                patch("monitor.history_source", return_value={"history": []}),
+                patch("monitor.load_compact_domains", return_value=["vpn.example", "direct.example", "sample.example", "sample.example"]),
+                patch("monitor.run_probe", side_effect=observe),
+            ):
+                main()
+            report = json.loads(output.read_bytes())
+            self.assertEqual(measured, ["vpn.example", "sample.example", "direct.example"])
+            self.assertEqual(report["history"][-1]["rotated_sample"], ["sample.example"])
+            self.assertEqual(report["stale_streaks"], {"sample.example": 1, "vpn.example": 1})
 
     def test_load_compact_domains_parses_full_and_domain_lines(self):
         from monitor import load_compact_domains

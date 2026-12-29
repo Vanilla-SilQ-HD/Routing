@@ -15,6 +15,7 @@ import yaml
 
 from routing.datasets import PRESET_FILES
 from routing.decisions import RuleSet
+from routing.errors import RoutingError
 from routing.explain import parse_rules
 from routing.lite import JSON_URL, SRS_URL, domain_overlap, observe, overlaps, verified_lite
 from routing.monitor_report import html_report
@@ -180,6 +181,21 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(monitor["on"]["workflow_dispatch"]["inputs"]["measure"]["default"], "false")
         self.assertEqual(monitor["jobs"]["observe"]["if"], "github.ref == 'refs/heads/main'")
 
+    def test_history_restore_skips_a_newer_report_with_lost_history(self):
+        client = Mock(base="https://api.github.com/repos/owner/Routing")
+        runs = [{"event": "schedule", "id": i, "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40} for i in (43, 42)]
+        responses = [{"workflow_runs": runs}]
+        for run in runs:
+            data = {"schema_version": 1, "run_id": str(run["id"]), "github_commit": run["head_sha"], "history": [], "history_restored": run["id"] == 42}
+            payload = io.BytesIO()
+            with zipfile.ZipFile(payload, "w") as archive:
+                archive.writestr("monitoring.json", json.dumps(data))
+            raw = payload.getvalue()
+            artifact = {"name": "routing-monitoring", "id": run["id"], "expired": False, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+            responses.extend([{"artifacts": [artifact]}, raw])
+        client.request.side_effect = responses
+        self.assertEqual(previous_report(client)["run_id"], "42")
+
     def test_restore_accepts_only_json_from_a_successful_main_run_with_matching_digest(self):
         client = Mock(base="https://api.github.com/repos/owner/Routing")
         history = {"schema_version": 1, "run_id": "42", "github_commit": "a" * 40, "history": []}
@@ -194,6 +210,8 @@ class HistoryTests(unittest.TestCase):
         client.request.side_effect = [{"workflow_runs": runs}, {"artifacts": [artifact]}, data]
         self.assertEqual(previous_report(client), history)
         self.assertEqual(client.request.call_count, 3)
+        client.request.side_effect = [{"workflow_runs": []}]
+        self.assertIsNone(previous_report(client))
         for modified, entry in (
             (dict(run, head_sha="b" * 40), artifact),
             (dict(run, id=43), artifact),
@@ -201,4 +219,5 @@ class HistoryTests(unittest.TestCase):
             (run, dict(artifact, expired=True)),
         ):
             client.request.side_effect = [{"workflow_runs": [modified]}, {"artifacts": [entry]}, data]
-            self.assertIsNone(previous_report(client))
+            with self.assertRaisesRegex(RoutingError, "No verified monitoring history"):
+                previous_report(client)
