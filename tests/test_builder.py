@@ -476,9 +476,7 @@ class BaselineGuardTests(unittest.TestCase):
 
 class AWGPresetTests(unittest.TestCase):
     def test_vpn_presets_never_route_direct_exceptions_to_vpn(self):
-        presets = [
-            item for item in build.make_presets("https://example.com/")["presets"] if item["engines"]["singbox"]["action"] == "tunnel"
-        ]
+        presets = [item for item in build.make_presets("https://example.com/")["presets"] if item["engines"]["singbox"]["action"] == "tunnel"]
         self.assertEqual({item["id"] for item in presets}, {"routing-full", "routing-compact", "routing-smart", "routing-wide-cidr", "routing-services-udp"})
         by_id = {item["id"]: {r["tag"] for r in item["engines"]["singbox"]["ruleSets"]} for item in presets}
         self.assertEqual(by_id["routing-full"], {"routing-services-udp", "routing", "routing-services", "routing-registry-ip"})
@@ -574,7 +572,7 @@ class PipelineStageTests(unittest.TestCase):
         service = {"id": "service", "url": "https://example.com/s"}
         with tempfile.TemporaryDirectory() as temporary:
             cache = Path(temporary)
-            with patch("build.fetch_source", side_effect=build.BuildError("boom")):
+            with patch("routing.inputs.fetch_source", side_effect=build.BuildError("boom")):
                 # A domain input failure is fatal.
                 with self.assertRaises(build.BuildError):
                     build.fetch_inputs([domain], [domain], cache, True, {}, 1)

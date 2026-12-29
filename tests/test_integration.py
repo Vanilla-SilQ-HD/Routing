@@ -237,7 +237,7 @@ class IntegrationTests(unittest.TestCase):
         cache = self.root / "cache/sources"
         snapshot = cache / "domains.domains.json"
         snapshot.write_bytes(b"previous")
-        with patch.object(build, "make_report", side_effect=build.BuildError("report failed")), self.assertRaisesRegex(build.BuildError, "report failed"):
+        with patch("routing.builder.make_report", side_effect=build.BuildError("report failed")), self.assertRaisesRegex(build.BuildError, "report failed"):
             self.build_fixture()
         self.assertEqual(snapshot.read_bytes(), b"previous")
         self.assertFalse((self.root / "dist").exists())
@@ -323,7 +323,7 @@ class IntegrationTests(unittest.TestCase):
             return path, dict(metadata, etag='"second-build"')
 
         for failed, stale, fresh in (("discord-voice", "service_udp", "service_networks"), ("service", "service_networks", "service_udp")):
-            with self.subTest(failed=failed), patch.object(build, "fetch_source", side_effect=fetch):
+            with self.subTest(failed=failed), patch("routing.inputs.fetch_source", side_effect=fetch):
                 result = self.build_fixture(previous=previous, offline=False, destination=failed)
                 manifest = publish_release.verify_candidate(result, self.root, COMMIT)
                 validation = manifest[stale]["validation"]
@@ -474,7 +474,7 @@ class IntegrationTests(unittest.TestCase):
     def test_pr_restores_one_verified_release_and_builds_against_it(self):
         self.prepare_root()
         cached = build.fetch_source
-        with patch.object(build, "fetch_source", side_effect=lambda source, cache, offline, network: cached(source, cache, offline=True)):
+        with patch("routing.inputs.fetch_source", side_effect=lambda source, cache, offline, network: cached(source, cache, offline=True)):
             first = self.build_fixture(offline=False)
         manifest = publish_release.verify_candidate(first, self.root, COMMIT, allow_initial_baseline=True)
         assets = self.root / "release"

@@ -119,8 +119,8 @@ class ServiceNetworkTests(unittest.TestCase):
         for changed in (dict(rule, port_range="50000:50100"), dict(rule, ip_cidr="2.0.0.0/23")):
             with (
                 self.subTest(changed=changed),
-                patch.object(build.subprocess, "run"),
-                patch.object(build, "read_json", side_effect=[{"rules": [rule]}, {"rules": [changed]}]),
+                patch("routing.compiler.subprocess.run"),
+                patch("routing.compiler.read_json", side_effect=[{"rules": [rule]}, {"rules": [changed]}]),
                 self.assertRaisesRegex(build.BuildError, "changed the routing conditions"),
             ):
                 build.compile_and_verify(self.input.parent, Path("sing-box"), 3, "blocked-services-udp")
@@ -286,7 +286,7 @@ class ServiceNetworkTests(unittest.TestCase):
                 raise build.BuildError("Required service feed failed")
             return self.input, {}
 
-        with patch.object(build, "fetch_source", side_effect=fetch), self.assertRaisesRegex(build.BuildError, "Required service"):
+        with patch("routing.inputs.fetch_source", side_effect=fetch), self.assertRaisesRegex(build.BuildError, "Required service"):
             build.build(args)
         self.assertFalse(output.exists())
 
@@ -294,7 +294,7 @@ class ServiceNetworkTests(unittest.TestCase):
         self.input.write_text("<html>error</html>")
         output = Path(self.temp.name) / "not-published"
         args = argparse.Namespace(root=str(ROOT), offline=False, fetch_only=False, previous=None, output=str(output), sing_box=None)
-        with patch.object(build, "fetch_source", return_value=(self.input, {})), self.assertRaises(ServiceNetworkError):
+        with patch("routing.inputs.fetch_source", return_value=(self.input, {})), self.assertRaises(ServiceNetworkError):
             build.build(args)
         self.assertFalse(output.exists())
 

@@ -24,6 +24,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 
 from routing.awg import validate_outputs as validate_awg_outputs
 from routing.datasets import DATASET_NAMES
+from routing.errors import RoutingError
 from routing.github import GitHub as GitHubClient
 from routing.github import GitHubError
 from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
@@ -31,13 +32,7 @@ from routing.networks import ServiceNetworkError, service_snapshot_age
 from routing.release import BUILD_FILES, PublishError, check_release_target, fingerprint, parse_checksums, stable_check
 from routing.util import file_sha256 as sha256
 from routing.util import json_bytes
-
-try:
-    from .errors import RoutingError
-    from .logging_utils import configure_logging
-except ImportError:
-    from errors import RoutingError  # type: ignore[no-redef]
-    from logging_utils import configure_logging  # type: ignore[no-redef]
+from scripts.logging_utils import configure_logging
 
 logger = logging.getLogger(__name__)
 
