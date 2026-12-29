@@ -31,6 +31,21 @@ class RecipeTests(unittest.TestCase):
         self.assertIs(build.fetch_source, inputs.fetch_source)
         self.assertIs(legacy_report.make_report, report.make_report)
 
+    def test_importing_public_api_never_imports_a_cli_or_overwrites_top_level_modules(self):
+        root = Path(__file__).resolve().parents[1]
+        code = """
+import sys, types
+sys.path.insert(0,sys.argv[1])
+names = ('build','monitor','errors','publish_release','service_networks','logging_utils','report')
+sentinels = {name:types.ModuleType(name) for name in names}
+sys.modules.update(sentinels)
+import routing
+assert all(getattr(routing, key) for key in routing.__all__)
+assert all(sys.modules[key] is module for key, module in sentinels.items())
+assert not any(key.startswith('scripts.') for key in sys.modules)
+"""
+        subprocess.run([sys.executable, "-I", "-c", code, str(root)], check=True, timeout=30)
+
     def test_artifact_inputs_include_nested_modules_schemas_and_report_assets(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

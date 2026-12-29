@@ -25,6 +25,33 @@ BUILD_FILES |= {
 }
 
 
+RELEASE_FILES = {name + suffix for name in DATASET_NAMES for suffix in (".srs", ".srs.sha256")}
+RELEASE_FILES |= {"manifest.json", "domain-changes.json", "release.json", "SHA256SUMS", "routing-evidence.zip", "catalog.json"}
+EVIDENCE_FILES = [name + ".json" for name in DATASET_NAMES]
+EVIDENCE_FILES += [
+    "excluded.json",
+    "probes.json",
+    "domain-changes.json",
+    "manual-rules.json",
+    "report.html",
+    "status.json",
+    "updated.json",
+    "presets.user.json",
+]
+MAX_ASSET_BYTES = 128 * 1024 * 1024
+
+# Only tags produced by this project's release automation may be deleted.
+PROJECT_TAG_PATTERNS = (
+    re.compile(r"v\d{4}\.\d{2}\.\d{2}-\d+-\d+\Z"),
+    re.compile(r"rules-\d+-\d+\Z"),
+    re.compile(r"candidate-\d{4}\.\d{2}\.\d{2}-\d+-\d+\Z"),
+)
+
+
+def is_project_tag(tag: str) -> bool:
+    return any(pattern.fullmatch(tag) for pattern in PROJECT_TAG_PATTERNS)
+
+
 class PublishError(RoutingError):
     pass
 
@@ -80,3 +107,18 @@ def fingerprint(manifest: dict[str, Any]) -> str:
         "configuration_sha256": manifest["configuration_sha256"],
     }
     return hashlib.sha256(json_bytes(identity)).hexdigest()
+
+
+def initial_baseline_allowed(latest_release: dict[str, Any] | None, reset_baseline: bool, event: str) -> bool:
+    if reset_baseline and event != "workflow_dispatch":
+        raise PublishError("Baseline reset requires an explicit manual workflow run")
+    return latest_release is None or reset_baseline
+
+
+def releases_to_prune(releases: list[dict[str, Any]], latest_id: int | None, keep: int) -> list[dict[str, Any]]:
+    """Only retire older stable Routing releases. Leave drafts and pending reviews alone."""
+    if latest_id is None:
+        return []
+    candidates = [r for r in releases if not r.get("draft") and not r.get("prerelease") and r["id"] != latest_id and is_project_tag(r.get("tag_name", ""))]
+    candidates.sort(key=lambda r: r.get("published_at") or "", reverse=True)
+    return candidates[keep:]

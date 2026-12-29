@@ -643,12 +643,20 @@ class ReleaseTests(unittest.TestCase):
     def test_retention_selection_protects_latest_drafts_and_newest(self):
         from publish_release import releases_to_prune
 
-        releases = [{"id": i, "tag_name": f"rules-{i}", "draft": False, "published_at": f"2026-11-{i:02d}T00:00:00Z"} for i in range(1, 9)]
+        releases = [{"id": i, "tag_name": f"rules-{i}-1", "draft": False, "published_at": f"2026-11-{i:02d}T00:00:00Z"} for i in range(1, 9)]
         releases.append({"id": 99, "tag_name": "draft", "draft": True, "published_at": "2026-11-09T00:00:00Z"})
+        releases.extend(
+            [
+                {"id": 100, "tag_name": "v1.0.0", "draft": False},
+                {"id": 101, "tag_name": "candidate-2026.11.13-156-1", "draft": False, "prerelease": True},
+                {"id": 102, "tag_name": "rules-3-2", "draft": True},
+            ]
+        )
         prune = releases_to_prune(releases, latest_id=8, keep=5)
         self.assertEqual([r["id"] for r in prune], [2, 1])
         self.assertEqual(releases_to_prune(releases, latest_id=8, keep=50), [])
         self.assertEqual(releases_to_prune([], latest_id=None, keep=5), [])
+        self.assertEqual(releases_to_prune(releases, latest_id=None, keep=1), [])
 
     def test_only_project_tags_are_deleted(self):
         from publish_release import is_project_tag
@@ -688,6 +696,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("/git/refs/tags/v2026.11.13-43422576187-1", opener.urls[1][1])
         with self.assertRaises(PublishError):
             github.delete_release(11, "v1.0.0")
+        self.assertEqual(len(opener.urls), 2)
+
+    def test_inconsistent_binary_size_fails_for_every_dataset(self):
+        from routing.datasets import DATASETS as inventory
+
+        original = self.manifest
+        for dataset in inventory:
+            with self.subTest(dataset=dataset.name):
+                self.manifest = copy.deepcopy(original)
+                section = self.manifest[dataset.manifest_key] if dataset.manifest_key else self.manifest
+                section["output"]["srs_bytes"] += 1
+                self.write_manifest()
+                with self.assertRaisesRegex(PublishError, "Unexpected binary size"):
+                    verify_candidate(self.candidate, self.root, self.commit)
 
     def test_overdue_review_warning_does_not_block_but_other_warnings_do(self):
         # Advisory overdue-review warnings are tolerated on a normal baseline.
