@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Set as AbstractSet
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, cast
 
@@ -31,10 +32,10 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from routing.datasets import DATASET_NAMES, PRESETS
-from routing.domains import PublicSuffixes, match_rule, normalize_domain, parents
+from routing.domains import PublicSuffixes, match_rule, normalize_domain, parents, uncovered_domains
 from routing.net import HTTPSRedirect
 from routing.networks import coverage, normalize_networks, parse_networks, prepare_services, prepare_udp_sources, restore_services, udp_rule
-from routing.pipeline import apply_policy, minimize_domains, parse_domains
+from routing.pipeline import ParsedSource, apply_policy, minimize_domains, parse_domains
 from routing.recipe import recipe_hashes
 from routing.util import file_sha256, read_json, utc_now, write_json
 
@@ -330,13 +331,13 @@ def validate_previous(
     now: dt.datetime | None = None,
     allow_large_change: bool = False,
     allow_source_drop: bool = False,
-    original_exact: dict[str, int] | None = None,
-    original_suffix: dict[str, int] | None = None,
     exact: dict[str, int] | None = None,
     suffix: dict[str, int] | None = None,
     cache: Path | None = None,
 ) -> dict[str, Any]:
     if previous is None:
+        if allow_source_drop:
+            raise BuildError("--allow-source-drop requires a previous manifest and verified domain snapshots")
         return {"baseline": "first-build", "warnings": ["First build has no previous published version to compare."]}
     if previous.get("schema_version") != 1:
         raise BuildError("Unsupported previous manifest version")
@@ -348,7 +349,7 @@ def validate_previous(
     previous_sources = {s["id"]: s for s in previous["sources"]}
     if set(previous_sources) != {s["id"] for s in stats}:
         raise BuildError("Source composition changed; explicit baseline review required")
-    review_reasons = []
+    growth, covered_drops = [], []
     source_growth_tolerance = v.get("source_growth_tolerance", 0)
     for current in stats:
         source_id = current["id"]
@@ -356,54 +357,84 @@ def validate_previous(
         after = current["unique_conditions"]
         source_size_change = f"Unexpected source size change: {source_id} {before} -> {after}"
         if not before or after < before * (1 - v["max_source_drop_fraction"]):
-            # A shrinking source is not fatal if its removed domains remain covered by
-            # other sources. Check coverage before failing; otherwise raise so the
-            # maintainer reviews intentionally (use --allow-source-drop after review).
-            removed = _removed_domains(source_id, cache)
-            uncovered = _uncovered_domains(removed, exact or {}, suffix or {})
-            if allow_source_drop and not uncovered:
-                review_reasons.append(source_size_change)
-                continue
-            raise BuildError(source_size_change + (f"; {len(uncovered)} removed domains are not covered by other sources" if uncovered else ""))
+            if not before or not allow_source_drop:
+                raise BuildError(source_size_change)
+            if cache is None or exact is None or suffix is None:
+                raise BuildError(f"{source_size_change}; missing domain snapshot or current rules")
+            path = cache / _snapshot_name(source_id, previous.get("validation", {}))
+            old_exact, old_suffix = _read_domain_snapshot(path, previous_sources[source_id], current)
+            # Checking against Full accounts for both retained rules and compensation by other sources.
+            uncovered = sum(1 for _ in uncovered_domains(old_exact, old_suffix, exact, suffix))
+            if uncovered:
+                raise BuildError(f"{source_size_change}; {uncovered} uncovered domain conditions")
+            covered_drops.append(f"{source_id} {before} -> {after}")
         if after - before > max(source_growth_tolerance, before * v["max_source_growth_fraction"]):
-            review_reasons.append(source_size_change)
+            growth.append(source_size_change)
     before = previous["output"]["total_conditions"]
     output_size_change = f"Unexpected output size change: {before} -> {count}"
     if not before or count < before * (1 - v["max_output_drop_fraction"]):
         raise BuildError(output_size_change)
     if count > before * (1 + v["max_output_growth_fraction"]):
-        review_reasons.append(output_size_change)
-    if review_reasons:
-        if not allow_large_change and not allow_source_drop:
-            raise BuildError(", ".join(review_reasons))
-        # A large growth or an allowed source shrink is staged as a candidate pre-release
-        # instead of failing, so a maintainer can review the diff and promote it explicitly.
-        # Never becomes Latest.
-        return {
-            "baseline": "large-change-candidate",
-            "baseline_built_at": previous["built_at"],
-            "warnings": ["Large coverage growth staged for review: " + ", ".join(review_reasons)],
-        }
-    return {"baseline": "previous-successful-or-approved-manifest", "baseline_built_at": previous["built_at"], "warnings": []}
+        growth.append(output_size_change)
+    if growth and not allow_large_change:
+        raise BuildError(", ".join(growth))
+    warnings = []
+    if growth:
+        warnings.append("Large coverage growth staged for review: " + ", ".join(growth))
+    if covered_drops:
+        warnings.append("Covered source drop staged for review: " + ", ".join(covered_drops))
+    return {
+        "baseline": "large-change-candidate" if warnings else "previous-successful-or-approved-manifest",
+        "baseline_built_at": previous["built_at"],
+        "warnings": warnings,
+    }
 
 
-def _removed_domains(source_id: str, cache: Path | None, previous: dict[str, Any] | None = None) -> set[str]:
-    """Domains present in the previous cached version of a source but absent now."""
-    if cache is None:
-        return set()
-    cache_path = Path(cache) / f"{source_id}.domains.json"
-    if not cache_path.exists():
-        return set()
+def _snapshot_name(source_id: str, validation: dict[str, Any]) -> str:
+    # A review candidate must leave the stable baseline available for retries.
+    marker = ".candidate" if validation.get("baseline") == "large-change-candidate" else ""
+    return f"{source_id}{marker}.domains.json"
+
+
+def _write_domain_snapshot(path: Path, item: ParsedSource, exclusions: dict[tuple[str, str], dict[str, Any]]) -> str:
+    snapshot = {
+        "source_id": item.source["id"],
+        "url": item.source["url"],
+        "sha256": item.metadata["sha256"],
+        "exact": sorted(name for name in item.exact if ("domain", name) not in exclusions),
+        "suffix": sorted(name for name in item.suffix if ("domain_suffix", name) not in exclusions),
+    }
+    payload = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
+    path.write_bytes(payload)
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _read_domain_snapshot(path: Path, previous: dict[str, Any], current: dict[str, Any]) -> tuple[list[str], list[str]]:
+    error = f"Missing or invalid previous domain snapshot for {current['id']}"
+    if not previous.get("domain_snapshot_sha256") or not previous.get("sha256") or not current.get("url") or previous.get("url") != current["url"]:
+        raise BuildError(error)
     try:
-        previous_data = read_json(cache_path)
-    except (OSError, ValueError):
-        return set()
-    return set(previous_data.get("exact", [])) | set(previous_data.get("suffix", []))
-
-
-def _uncovered_domains(removed: set[str], exact: dict[str, int], suffix: dict[str, int]) -> list[str]:
-    """Return removed domains that no source in the current build still covers."""
-    return [domain for domain in sorted(removed) if not match_rule(domain, exact, suffix)]
+        payload = path.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != previous.get("domain_snapshot_sha256"):
+            raise BuildError(error)
+        snapshot = json.loads(payload)
+    except (OSError, ValueError) as exc:
+        raise BuildError(error) from exc
+    if (
+        not isinstance(snapshot, dict)
+        or snapshot.get("source_id") != current["id"]
+        or snapshot.get("url") != current["url"]
+        or snapshot.get("sha256") != previous["sha256"]
+    ):
+        raise BuildError(error)
+    for kind in ("exact", "suffix"):
+        names = snapshot.get(kind)
+        if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names) or any(a >= b for a, b in pairwise(names)):
+            raise BuildError(error)
+    filtered = previous.get("filtered_conditions")
+    if type(filtered) is not int or filtered < 0 or len(snapshot["exact"]) + len(snapshot["suffix"]) != previous["unique_conditions"] - filtered:
+        raise BuildError(error)
+    return snapshot["exact"], snapshot["suffix"]
 
 
 def read_manual_rules(
@@ -496,18 +527,17 @@ def make_domain_diff(
         previous = domain_groups(previous_rules)
         baseline = "previous-successful-or-approved-manifest"
     changes: dict[str, Any] = {"baseline": baseline, "observed_at": utc_now(), "sample_limit": limit, "by_kind": {}}
-    for kind in ("domain", "domain_suffix"):
-        added = sorted(current[kind] - previous[kind])
-        removed = sorted(previous[kind] - current[kind])
+    added = {kind: current[kind] - previous[kind] for kind in current}
+    removed = {kind: previous[kind] - current[kind] for kind in current}
+    for kind in current:
         changes["by_kind"][kind] = {
-            "added": len(added),
-            "removed": len(removed),
-            "added_sample": added[:limit],
-            "removed_sample": removed[:limit],
+            "added": len(added[kind]),
+            "removed": len(removed[kind]),
+            "added_sample": sorted(added[kind])[:limit],
+            "removed_sample": sorted(removed[kind])[:limit],
         }
-    added_names = set().union(*(set(current[kind]) - set(previous[kind]) for kind in current))
     masks: collections.Counter[int] = collections.Counter()
-    for name in added_names:
+    for name in added["domain"] | added["domain_suffix"]:
         mask = original_exact.get(name, 0) | original_suffix.get(name, 0)
         for parent in parents(name):
             mask |= original_suffix.get(parent, 0)
@@ -517,14 +547,17 @@ def make_domain_diff(
     ]
     changes["total_added"] = sum(item["added"] for item in changes["by_kind"].values())
     changes["total_removed"] = sum(item["removed"] for item in changes["by_kind"].values())
-    previous_names = previous["domain"] | previous["domain_suffix"]
-    current_names = current["domain"] | current["domain_suffix"]
-    uncovered_removed = sorted(name for name in previous_names if not match_rule(name, current["domain"], current["domain_suffix"]))
-    newly_covered = sorted(name for name in current_names if not match_rule(name, previous["domain"], previous["domain_suffix"]))
-    changes["effective_added"] = len(newly_covered)
-    changes["effective_removed"] = len(uncovered_removed)
-    changes["effective_added_sample"] = newly_covered[:limit]
-    changes["effective_removed_sample"] = uncovered_removed[:limit]
+    for delta, other, effective, scope in (
+        (removed, current, "effective_removed", "suffix_narrowed"),
+        (added, previous, "effective_added", "suffix_expanded"),
+    ):
+        uncovered = set(uncovered_domains(delta["domain"], delta["domain_suffix"], other["domain"], other["domain_suffix"]))
+        # If the root still matches exactly, only its subdomains changed coverage.
+        changed_suffixes = uncovered & other["domain"]
+        changes[effective] = len(uncovered)
+        changes[effective + "_sample"] = sorted(uncovered)[:limit]
+        changes[scope] = len(changed_suffixes)
+        changes[scope + "_sample"] = sorted(changed_suffixes)[:limit]
     return changes
 
 
@@ -774,21 +807,6 @@ def build(args: Any) -> None:
         selected = apply_policy(parsed_domains, sources_config, policy, psl, manual_exact, manual_suffix)
     except ValueError as exc:
         raise BuildError(str(exc)) from exc
-    cache_dir = root / "cache/sources"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    for item in parsed_domains.sources:
-        source_id = item.source["id"]
-        source_cache = cache_dir / f"{source_id}.domains.json"
-        write_json(
-            source_cache,
-            {
-                "source_id": source_id,
-                "url": item.source.get("url", ""),
-                "exact": sorted(item.exact),
-                "suffix": sorted(item.suffix),
-                "metadata": item.metadata,
-            },
-        )
     for item, metadata in zip(parsed_domains.sources, selected.stats):
         logger.info(
             "Parsed %s: %s conditions, %s exact IPs, %s broad rules excluded",
@@ -820,8 +838,6 @@ def build(args: Any) -> None:
         policy,
         allow_large_change=getattr(args, "allow_large_change", False),
         allow_source_drop=getattr(args, "allow_source_drop", False),
-        original_exact=original_exact,
-        original_suffix=original_suffix,
         exact=exact,
         suffix=suffix,
         cache=cache,
@@ -929,7 +945,10 @@ def build(args: Any) -> None:
     if target.exists() and any(target.iterdir()):
         raise BuildError(f"Output is not empty; refusing to overwrite a previous build: {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".rules-candidate-", dir=target.parent) as temporary:
+    with (
+        tempfile.TemporaryDirectory(prefix=".rules-candidate-", dir=target.parent) as temporary,
+        tempfile.TemporaryDirectory(prefix=".domains-", dir=cache) as snapshots,
+    ):
         stage = Path(temporary)
         rules = {}
         if exact:
@@ -1060,6 +1079,9 @@ def build(args: Any) -> None:
         write_json(stage / "status.json", {"schemaVersion": 1, "label": "domains", "message": f"{count:,}".replace(",", " "), "color": "brightgreen"})
         write_json(stage / "updated.json", {"schemaVersion": 1, "label": "updated", "message": built_at.replace("T", " "), "color": "blue"})
         output_files = [path.name for path in stage.iterdir() if path.is_file()]
+        for item, metadata in zip(parsed_domains.sources, stats, strict=True):
+            path = Path(snapshots) / _snapshot_name(item.source["id"], validation)
+            metadata["domain_snapshot_sha256"] = _write_domain_snapshot(path, item, exclusions)
         manifest = {
             "schema_version": 1,
             "built_at": built_at,
@@ -1103,6 +1125,8 @@ def build(args: Any) -> None:
                 "removed": domain_diff["total_removed"],
                 "effective_added": domain_diff["effective_added"],
                 "effective_removed": domain_diff["effective_removed"],
+                "suffix_narrowed": domain_diff["suffix_narrowed"],
+                "suffix_expanded": domain_diff["suffix_expanded"],
             },
             "domain_changes": domain_diff,
             "configuration_sha256": config_hashes,
@@ -1148,6 +1172,8 @@ def build(args: Any) -> None:
         if target.exists():
             target.rmdir()
         stage.rename(target)
+        for path in Path(snapshots).iterdir():
+            path.replace(cache / path.name)
     logger.info(
         json.dumps(
             {
@@ -1190,7 +1216,7 @@ def main() -> None:
     parser.add_argument(
         "--allow-source-drop",
         action="store_true",
-        help="Allow a source to shrink if its removed domains are covered by other sources (candidate pre-release)",
+        help="Stage a large source drop for review only if Full still covers every rule in the verified previous snapshot",
     )
     parser.add_argument("--previous-rules", help="Previous blocked-domains.json for the semantic diff")
     parser.add_argument("--output", help="A new, empty output directory")

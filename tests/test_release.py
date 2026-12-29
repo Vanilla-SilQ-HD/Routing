@@ -659,6 +659,23 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(PublishError):
             verify_candidate(self.candidate, self.root, self.commit)
 
+    def test_compensated_drop_still_gets_a_review_candidate_when_binaries_are_unchanged(self):
+        github = FakeGitHub()
+        self.assertEqual(self.publish_to(github)["status"], "published")
+        previous_fingerprint = self.metadata["fingerprint"]
+        self.manifest["validation"] = {
+            "baseline": "large-change-candidate",
+            "warnings": ["Covered source drop staged for review: a 1501 -> 1001"],
+        }
+        self.write_manifest()
+        verify_candidate(self.candidate, self.root, self.commit)
+        self.assets = self.root / "next-release"
+        self.metadata = prepare_assets(self.candidate, self.assets, self.manifest, "owner/Routing", "124", "1")
+        self.assertEqual(self.metadata["fingerprint"], previous_fingerprint)
+        result = self.publish_to(github, "candidate-2026.11.06-124-1")
+        self.assertEqual(result["status"], "candidate")
+        self.assertTrue(github.prerelease)
+
 
 if __name__ == "__main__":
     unittest.main()

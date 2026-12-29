@@ -1,4 +1,5 @@
 import datetime as dt
+import hashlib
 import ipaddress
 import json
 import random
@@ -281,6 +282,29 @@ class ManualAndDiffTests(unittest.TestCase):
         self.assertEqual(diff["effective_removed_sample"], ["old.other"])
         self.assertEqual(diff["effective_added"], 2)
 
+    def test_domain_diff_tracks_changes_in_subdomain_coverage(self):
+        previous = {"version": 3, "rules": [{"domain_suffix": ["shop.example"], "domain": ["news.example"]}]}
+        exact, suffix = {"shop.example": 1}, {"news.example": 1}
+        diff = build.make_domain_diff(previous, exact, suffix, exact, suffix, [{"id": "test"}])
+        self.assertEqual((diff["total_added"], diff["total_removed"]), (2, 2))
+        self.assertEqual((diff["effective_added"], diff["effective_removed"]), (1, 1))
+        self.assertEqual(diff["effective_removed_sample"], ["shop.example"])
+        self.assertEqual(diff["effective_added_sample"], ["news.example"])
+        self.assertEqual(diff["suffix_narrowed_sample"], ["shop.example"])
+        self.assertEqual(diff["suffix_expanded_sample"], ["news.example"])
+        self.assertIsNotNone(match_rule("shop.example", exact, suffix))
+        self.assertIsNone(match_rule("buy.shop.example", exact, suffix))
+
+    def test_parent_suffix_covers_a_removed_suffix_and_samples_are_bounded(self):
+        previous = {"version": 3, "rules": [{"domain_suffix": ["child.site.example", "z.example", "a.example"]}]}
+        exact, suffix = {"child.site.example": 1, "z.example": 1, "a.example": 1}, {"site.example": 1}
+        diff = build.make_domain_diff(previous, exact, suffix, exact, suffix, [{"id": "test"}], limit=1)
+        self.assertEqual(diff["effective_removed"], 2)
+        self.assertEqual(diff["suffix_narrowed"], 2)
+        self.assertEqual(diff["suffix_narrowed_sample"], ["a.example"])
+        self.assertEqual(diff["effective_added_sample"], ["site.example"])
+        self.assertEqual(diff["suffix_expanded"], 0)
+
     def test_exact_registry_ips_never_merge_into_subnets(self):
         networks = build.exact_networks(
             [
@@ -386,6 +410,68 @@ class BaselineGuardTests(unittest.TestCase):
         # A drop is fatal even with the flag: it may hide lost coverage.
         with self.assertRaises(build.BuildError):
             build.validate_previous(self.previous, [{"id": "a", "unique_conditions": 100}], 100, self.policy, self.now, allow_large_change=True)
+
+    def test_source_drop_opt_in_requires_evidence_and_does_not_authorize_growth(self):
+        for size in (700, 1600):
+            with self.subTest(size=size), self.assertRaises(build.BuildError):
+                build.validate_previous(
+                    self.previous, [{"id": "a", "unique_conditions": size}], 1000, self.policy, self.now, allow_source_drop=True, exact={}, suffix={}
+                )
+        with self.assertRaisesRegex(build.BuildError, "previous manifest"):
+            build.validate_previous(None, [], 1000, self.policy, self.now, allow_source_drop=True)
+
+    def test_source_drop_compares_accepted_rules_and_checks_independent_limits(self):
+        source = {"id": "a", "url": "https://example.org/a", "sha256": "a" * 64, "unique_conditions": 3, "filtered_conditions": 1}
+        previous = dict(self.previous, sources=[source])
+        current = [dict(source, unique_conditions=1, sha256="b" * 64, filtered_conditions=0)]
+        snapshot = {"source_id": "a", "url": source["url"], "sha256": source["sha256"], "exact": ["a.shop.example"], "suffix": ["b.shop.example"]}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "a.domains.json"
+            path.write_bytes(json.dumps(snapshot).encode())
+
+            def validate(count=1000, **flags):
+                return build.validate_previous(
+                    previous, current, count, self.policy, self.now, allow_source_drop=True, cache=path.parent, exact={}, suffix={"shop.example": 1}, **flags
+                )
+
+            with self.assertRaisesRegex(build.BuildError, "snapshot"):
+                validate()  # Legacy manifests cannot authenticate a cached list.
+            source["domain_snapshot_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertEqual(validate()["baseline"], "large-change-candidate")
+            for count in (700, 1600):
+                with self.subTest(count=count), self.assertRaisesRegex(build.BuildError, "Unexpected output size change"):
+                    validate(count)
+            self.assertEqual(len(validate(1600, allow_large_change=True)["warnings"]), 2)
+            with self.assertRaisesRegex(build.BuildError, "Unexpected output size change"):
+                validate(700, allow_large_change=True)
+            previous["sources"].append({"id": "b", "unique_conditions": 10})
+            current.append({"id": "b", "unique_conditions": 16})
+            with self.assertRaisesRegex(build.BuildError, "Unexpected source size change: b"):
+                validate()
+            self.assertEqual(len(validate(allow_large_change=True)["warnings"]), 2)
+            current[-1]["unique_conditions"] = 10
+            with patch.dict(current[0], url="https://example.org/replacement"), self.assertRaisesRegex(build.BuildError, "snapshot"):
+                validate()
+
+    def test_domain_snapshot_rejects_mismatched_metadata_and_invalid_lists(self):
+        source = {"id": "a", "url": "https://example.org/a", "sha256": "a" * 64, "unique_conditions": 2, "filtered_conditions": 0}
+        snapshot = {"source_id": "a", "url": source["url"], "sha256": source["sha256"], "exact": [], "suffix": ["a.example", "b.example"]}
+        invalid = (
+            {"source_id": "b"},
+            {"url": "https://example.org/b"},
+            {"sha256": "0" * 64},
+            {"suffix": ["a.example"]},
+            {"suffix": ["a.example", "a.example"]},
+            {"suffix": "b.example"},
+            {"suffix": [None, "b.example"]},
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "a.domains.json"
+            for fields in invalid:
+                path.write_bytes(json.dumps({**snapshot, **fields}).encode())
+                source["domain_snapshot_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                with self.subTest(fields=fields), self.assertRaisesRegex(build.BuildError, "snapshot"):
+                    build._read_domain_snapshot(path, source, source)
 
 
 class AWGPresetTests(unittest.TestCase):

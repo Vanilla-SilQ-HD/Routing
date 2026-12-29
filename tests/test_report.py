@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -101,10 +102,20 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn('href="${s.url}"', report)
         self.assertNotIn('href="${x.url}"', report)
 
+    def test_report_distinguishes_subdomain_coverage_changes(self):
+        manifest = self._manifest()
+        manifest["domain_changes"].update(
+            suffix_narrowed=1, suffix_narrowed_sample=["shop.example"], suffix_expanded=1, suffix_expanded_sample=["news.example"]
+        )
+        report = make_report(manifest, [], [])
+        changes = json.loads(report.split("window.ROUTING_DATA=", 1)[1].split(";</script>", 1)[0])["changes"]
+        self.assertEqual(changes["suffix_narrowed_sample"], ["shop.example"])
+        self.assertEqual(changes["suffix_expanded_sample"], ["news.example"])
+        self.assertIn("Осталось только точное имя", report)
+        self.assertIn("Теперь охвачены и поддомены", report)
+
     def test_golden_payload_structure(self):
         # Golden test: the embedded ROUTING_DATA payload has a stable, documented shape.
-        import json
-
         report = make_report(self._manifest(), [], [])
         payload = report.split("window.ROUTING_DATA=", 1)[1].split(";</script>", 1)[0]
         data = json.loads(payload.replace("<\\/", "</"))

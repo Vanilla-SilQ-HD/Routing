@@ -6,7 +6,7 @@
 
 - `manifest.json` содержит источники, хеши и проверки.
 - `catalog.json` и `presets.user.json` описывают наборы для AWG Manager.
-- `domain-changes.json` показывает изменение покрытия.
+- `domain-changes.json` показывает изменение покрытия. Если осталось только точное имя, это учитывается в `effective_removed` и `suffix_narrowed`. При расширении до поддоменов растут `effective_added` и `suffix_expanded`. Примеры имён хранятся в полях с окончанием `_sample`.
 - `monitoring.json` содержит внешние наблюдения Globalping.
 
 <details>

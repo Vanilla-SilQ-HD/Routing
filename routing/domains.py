@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from collections.abc import Iterator
+from collections.abc import Container, Iterable, Iterator
 from typing import Any, cast
 
 import idna
@@ -128,6 +128,16 @@ def match_rule(name: str, exact: Any, suffix: Any) -> tuple[str, str] | None:
         if parent in suffix:
             return "domain_suffix", parent
     return None
+
+
+def uncovered_domains(exact: Iterable[str], suffix: Iterable[str], covering_exact: Container[str], covering_suffix: Container[str]) -> Iterator[str]:
+    """A suffix covers its entire subtree. An exact match at its root is insufficient."""
+    for name in exact:
+        if not match_rule(name, covering_exact, covering_suffix):
+            yield name
+    for name in suffix:
+        if not match_rule(name, (), covering_suffix):
+            yield name
 
 
 def minimize(exact: dict[str, int], suffix: dict[str, int]) -> tuple[dict[str, int], dict[str, int]]:

@@ -161,7 +161,7 @@ class IntegrationTests(unittest.TestCase):
         self.cache_source(registry, "1.1.1.2/32\n8.8.8.0/24\n")
         self.cache_source(popularity, "1,blocked.example\n2,popular.example\n")
 
-    def build_fixture(self, *, previous=None, offline=True, destination="dist"):
+    def build_fixture(self, *, previous=None, offline=True, destination="dist", allow_source_drop=False):
         output = self.root / destination
         args = argparse.Namespace(
             root=str(self.root),
@@ -169,6 +169,7 @@ class IntegrationTests(unittest.TestCase):
             fetch_only=False,
             previous=previous,
             previous_rules=None,
+            allow_source_drop=allow_source_drop,
             output=str(output),
             sing_box=str(COMPILER),
             max_workers=1,
@@ -228,6 +229,70 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"status": "dry-run"', result.stderr)
         self.assertFalse((self.root / "release").exists())
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_report_failure_preserves_previous_domain_snapshot(self):
+        self.prepare_root()
+        cache = self.root / "cache/sources"
+        snapshot = cache / "domains.domains.json"
+        snapshot.write_bytes(b"previous")
+        with patch.object(build, "make_report", side_effect=build.BuildError("report failed")), self.assertRaisesRegex(build.BuildError, "report failed"):
+            self.build_fixture()
+        self.assertEqual(snapshot.read_bytes(), b"previous")
+        self.assertFalse((self.root / "dist").exists())
+        self.assertFalse(list(cache.glob(".domains-*")))
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_source_drop_needs_verified_coverage_before_staging_a_candidate(self):
+        self.prepare_root()
+        config = json.loads((self.root / "config/sources.json").read_bytes())
+        source = config["sources"][0]
+        other = dict(source, id="other", url="https://example.com/other.json", format="singbox-domains")
+        config["sources"].append(other)
+        self.write_config("sources.json", config)
+        cache = self.root / "cache/sources"
+        retained = (cache / "domains.data").read_text(encoding="utf-8")
+        lost = [f"lost{i}.example" for i in range(500)]
+        # A second feed keeps the total drop below the independent 20% output limit.
+        stable = [f"other{i}.example" for i in range(1600)]
+        self.cache_source(other, json.dumps({"version": 3, "rules": [{"domain_suffix": [*stable, "com"]}]}))
+        self.cache_source(source, retained + "\n".join(lost))
+        first = self.build_fixture()
+        previous = first / "manifest.json"
+        snapshot = cache / "domains.domains.json"
+        original = snapshot.read_bytes()
+        self.assertNotIn("com", json.loads((cache / "other.domains.json").read_bytes())["suffix"])
+        self.cache_source(source, retained)
+
+        def replay():
+            return self.build_fixture(previous=previous, destination="candidate", allow_source_drop=True)
+
+        for _ in range(2):
+            with self.assertRaisesRegex(build.BuildError, "500 uncovered"):
+                replay()
+            self.assertFalse((self.root / "candidate").exists())
+            self.assertEqual(snapshot.read_bytes(), original)
+        self.cache_source(other, json.dumps({"version": 3, "rules": [{"domain_suffix": stable, "domain": lost}]}))
+        with self.assertRaisesRegex(build.BuildError, "500 uncovered"):
+            replay()
+
+        self.cache_source(other, json.dumps({"version": 3, "rules": [{"domain_suffix": stable + lost}]}))
+        snapshot.unlink()
+        with self.assertRaisesRegex(build.BuildError, "snapshot"):
+            replay()
+        snapshot.write_bytes(original.replace(b"lost0.example", b"other0.example"))
+        with self.assertRaisesRegex(build.BuildError, "snapshot"):
+            replay()
+        snapshot.write_bytes(original)
+        candidate = replay()
+        manifest = publish_release.verify_candidate(candidate, self.root, COMMIT, allow_offline=True)
+        self.assertEqual(manifest["validation"]["baseline"], "large-change-candidate")
+        self.assertIn("1501 -> 1001", manifest["validation"]["warnings"][0])
+        self.assertEqual(manifest["domain_diff"]["effective_removed"], 0)
+        self.assertEqual((first / "blocked-domains.srs").read_bytes(), (candidate / "blocked-domains.srs").read_bytes())
+        self.assertEqual(snapshot.read_bytes(), original)
+        candidate_snapshot = (cache / "domains.candidate.domains.json").read_bytes()
+        self.assertEqual(hashlib.sha256(candidate_snapshot).hexdigest(), manifest["sources"][0]["domain_snapshot_sha256"])
 
     def prepare_voice(self):
         self.prepare_root()
