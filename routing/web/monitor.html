@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Мониторинг · Routing</title>
+  <style>
+    :root { --ink:#162033; --muted:#56657a; --line:#d7dfe9; --accent:#2050d1; --ok:#057550; --warn:#955400; --paper:#fff }
+    @media (prefers-color-scheme:dark) {
+      :root { --ink:#ebeff5; --muted:#aab6c6; --line:#343e4c; --accent:#8bc6ff; --ok:#73d7ab; --warn:#ffca75; --paper:#101318 }
+    }
+    * { box-sizing:border-box }
+    body { background:var(--paper); color:var(--ink); margin:0; font:16px/1.5 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif }
+    main { max-width:1000px; margin:auto; padding:32px clamp(16px,4vw,36px) 72px }
+    nav { display:flex; flex-wrap:wrap; gap:8px 24px }
+    nav a:first-child { margin-right:auto; font-weight:650 }
+    h1 { font-size:clamp(32px,5vw,46px); letter-spacing:-.04em; margin:34px 0 0 }
+    h2 { font-size:22px; margin:0 }
+    p { margin:8px 0 16px; max-width:76ch; color:var(--muted) }
+    section { border-top:1px solid var(--line); margin-top:28px; padding-top:24px }
+    a,summary { color:var(--accent); text-decoration:none; cursor:pointer }
+    a:hover,summary:hover { text-decoration:underline; text-underline-offset:.2em }
+    .table-wrap { overflow:auto }
+    table { border-collapse:collapse; width:100%; font-size:14px; font-variant-numeric:tabular-nums }
+    td,th { padding:9px 10px 9px 0; border-bottom:1px solid var(--line); text-align:left; vertical-align:top }
+    th { font-weight:550; color:var(--muted) }
+    th:last-child,td:last-child { padding-right:0 }
+    details { margin-top:14px }
+    .works_direct,.verified { color:var(--ok) }
+    .down_or_error,.blocked_or_geo,.stale,.unavailable { color:var(--warn) }
+    code,.meta { overflow-wrap:anywhere; font-size:14px }
+    @media (max-width:550px) { main { padding-top:20px } nav { gap:8px 14px } h1 { margin-top:26px } }
+  </style>
+</head>
+<body>
+<main>
+  <nav><a href="index.html">Routing</a><a href="report.html">Отчёт</a><a href="monitoring.json">JSON</a></nav>
+  <h1>Мониторинг</h1>
+  <p>Проверки не меняют правила на устройстве.</p>
+  <section>
+    <h2>ru-direct Lite</h2>
+    $lite
+  </section>
+  <section>
+    <h2>Доступность из России</h2>
+    <p>Globalping проверяет доступность напрямую. Маршрут через VPN проверяйте на клиенте, изменения вносите вручную.</p>
+    <p class="meta">$measured</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Ресурс</th><th>Статус</th><th>HTTP</th><th>Точки</th><th>Сеть</th><th>Примечание</th></tr></thead>
+        <tbody>$rows</tbody>
+      </table>
+    </div>
+    $stale
+    <details><summary>История запусков</summary>
+      <div class="table-wrap"><table><thead><tr><th>Время UTC</th><th>Статусы</th></tr></thead><tbody>$points</tbody></table></div>
+    </details>
+  </section>
+</main>
+</body>
+</html>

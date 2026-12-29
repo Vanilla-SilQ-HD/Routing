@@ -6,9 +6,6 @@ on:
       tag:
         type: string
         required: true
-      monitor:
-        type: boolean
-        default: false
       keep:
         type: number
         default: 0
@@ -44,16 +41,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: python scripts/restore_release.py restore --tag "$RELEASE_TAG"
-      - name: Download the monitoring report from this build
-        if: inputs.monitor
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        id: monitoring
-        continue-on-error: true
-        with:
-          name: routing-monitoring
-          path: restored
-      - name: Preserve the previous report on a manual recovery
-        if: steps.monitoring.outcome != 'success'
+      - name: Render the last trusted monitoring report without starting new probes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         continue-on-error: true
         run: python scripts/monitor.py --offline --output restored/monitoring.json --html restored/monitoring.html
       - name: Prepare site and data from the same immutable release

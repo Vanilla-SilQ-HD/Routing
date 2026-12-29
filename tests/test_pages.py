@@ -134,6 +134,17 @@ class PagesTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("ROUTING_BROWSER_TESTS") == "1", "opt-in Chromium check")
     def test_browser(self):
+        from routing.monitor_report import html_report
+
+        snapshot = {
+            "release": "v2026.12.29-123-1",
+            "observed_at": "2026-12-29T04:05:06+00:00",
+            "sha256": "a" * 64,
+            "metrics": {label: {"count": 2, "delta": 1} for label in ("compact", "smart", "full", "manual", "registry")},
+        }
+        data = {"history": [], "lite": {"status": "verified", "snapshot": snapshot}}
+        (self.build / "monitoring.html").write_text(html_report(data), encoding="utf-8")
+        (self.build / "monitoring.json").write_text(json.dumps(data), encoding="utf-8")
         prepare_pages(self.build, self.site)
         handler = functools.partial(QuietServer, directory=str(self.site))
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:

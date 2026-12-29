@@ -123,9 +123,10 @@ class MonitorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "config.json").write_text(json.dumps(config), encoding="utf-8")
-            previous = {"history": [{"generated_at": "2026-11-01T00:00:00+00:00", "results": []}]}
+            result = {"target": "example.com", "status": "works_direct", "raw_output": "Set-Cookie: fixture", "observations": [{"raw_output": "fixture"}]}
+            previous = {"history": [{"generated_at": "2026-11-01T00:00:00+00:00", "results": [result]}], "stale_streaks": {"example.com": 2}}
             with (
-                patch("monitor.load_previous", return_value=previous),
+                patch("monitor.history_source", return_value=previous),
                 patch("monitor.run_probe", side_effect=AssertionError("offline run must not probe")),
                 patch.object(
                     sys,
@@ -136,6 +137,9 @@ class MonitorTests(unittest.TestCase):
                 main()
             data = json.loads((root / "out.json").read_text(encoding="utf-8"))
             self.assertEqual(len(data["history"]), 1)
+            self.assertEqual(data["stale_streaks"], {"example.com": 2})
+            self.assertNotIn("raw_output", json.dumps(data))
+            self.assertNotIn("Set-Cookie", json.dumps(summarize_results("example.com", [{"statusCode": 200, "rawOutput": "Set-Cookie: abc"}])))
             self.assertEqual(data["automatic_route_changes"], False)
             self.assertEqual(data["vpn_measurement"], "not_performed")
             self.assertTrue((root / "out.html").is_file())
@@ -254,7 +258,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(result["observations"][0]["asn"], 12345)
         self.assertEqual(result["observations"][0]["network"], "ExampleISP")
 
-    def test_globalping_token_is_sent_when_present(self):
+    def test_globalping_token_is_only_sent_to_measurement_endpoints(self):
         from monitor import request_json
 
         captured = {}
@@ -272,11 +276,17 @@ class MonitorTests(unittest.TestCase):
         class FakeOpener:
             def open(self, request, timeout):
                 captured["headers"] = dict(request.header_items())
+                captured["forwarded"] = request.headers
                 return FakeResponse()
 
         with patch("urllib.request.build_opener", return_value=FakeOpener()), patch.dict("os.environ", {"GLOBALPING_TOKEN": "secret-token"}):
-            request_json("https://api.example/measurements")
-        self.assertEqual(captured["headers"].get("Authorization"), "Bearer secret-token")
+            for url in ("https://api.globalping.io/v1/measurements", "https://api.globalping.io/v1/measurements/23"):
+                request_json(url)
+                self.assertEqual(captured["headers"].get("Authorization"), "Bearer secret-token")
+                self.assertNotIn("Authorization", captured["forwarded"])
+            for url in ("https://owner.github.io/Routing/monitoring.json", "https://api.globalping.io.example/v1/measurements", "https://api.globalping.io/else"):
+                request_json(url)
+                self.assertNotIn("Authorization", captured["headers"])
 
 
 if __name__ == "__main__":

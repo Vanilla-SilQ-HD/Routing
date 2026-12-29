@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
-import html
 import json
 import logging
 import os
@@ -15,19 +14,22 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, cast
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from routing.errors import RoutingError
+from routing.github import GitHub
+from routing.monitor_report import html_report as html_report
 from routing.monitoring import classify_result as classify_result
+from routing.monitoring import previous_report, retained_lite
+from routing.net import CredentialSafeRedirect
+from routing.release import is_project_tag
 from routing.util import utc_now
-
-try:
-    from .logging_utils import configure_logging
-except ImportError:
-    from logging_utils import configure_logging  # type: ignore[no-redef]
+from scripts.logging_utils import configure_logging
 
 USER_AGENT = "Routing-Monitor/1 (public availability checks)"
 logger = logging.getLogger(__name__)
@@ -44,20 +46,21 @@ def request_json(url: str, *, payload: dict[str, Any] | None = None, timeout: fl
     }
     # Optional token raises the Globalping rate limit when provided via secrets.
     token = os.environ.get("GLOBALPING_TOKEN")
-    if token:
-        headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    endpoint = urllib.parse.urlsplit(url)
+    if token and endpoint.netloc == "api.globalping.io" and (endpoint.path == "/v1/measurements" or endpoint.path.startswith("/v1/measurements/")):
+        request.add_unredirected_header("Authorization", "Bearer " + token)
     try:
-        with urllib.request.build_opener().open(request, timeout=timeout) as response:
-            return json.loads(response.read(4 * 1024 * 1024 + 1))
+        with urllib.request.build_opener(CredentialSafeRedirect()).open(request, timeout=timeout) as response:
+            raw = response.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            raise ValueError("Oversized monitoring response")
+        return json.loads(raw)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             raise
-        try:
-            detail = exc.read(2000).decode("utf-8", errors="replace")
-        finally:
-            exc.close()
-        raise RuntimeError(f"Globalping HTTP {exc.code}: {detail}") from exc
+        exc.close()
+        raise RuntimeError(f"Monitoring HTTP {exc.code}") from exc
 
 
 def create_measurement(config: dict[str, Any], target: str) -> Any:
@@ -104,7 +107,7 @@ def load_previous(url: str) -> dict[str, Any]:
             return {"history": [], "history_restored": True}
         logger.warning("Could not load previous monitoring history (HTTP %s); keeping it unrestored", exc.code)
         return {"history": [], "history_restored": False}
-    except (OSError, ValueError, RuntimeError, urllib.error.URLError) as exc:
+    except (RoutingError, OSError, ValueError, RuntimeError, urllib.error.URLError) as exc:
         logger.warning("Could not load previous monitoring history (%s); keeping it unrestored", exc)
         return {"history": [], "history_restored": False}
 
@@ -121,6 +124,10 @@ def load_compact_domains(url: str) -> list[str]:
     except (OSError, ValueError, urllib.error.URLError) as exc:
         logger.warning("Could not load Compact domains for rotation: %s", exc)
         return []
+    return compact_domains(text)
+
+
+def compact_domains(text: str) -> list[str]:
     domains = []
     for line in text.splitlines():
         line = line.strip()
@@ -172,7 +179,6 @@ def summarize_results(target: str, results: list[dict[str, Any]]) -> dict[str, A
                 "status": classify_result(result),
                 "http_status": result.get("statusCode", nested.get("statusCode")),
                 "error": result.get("error", nested.get("error")),
-                "raw_output": str(nested.get("rawOutput", result.get("rawOutput", "")))[:500],
                 "asn": probe.get("asn"),
                 "network": probe.get("network"),
             }
@@ -186,7 +192,6 @@ def summarize_results(target: str, results: list[dict[str, Any]]) -> dict[str, A
         "status": statuses[0] if len(set(statuses)) == 1 else "unknown",
         "http_status": next((item["http_status"] for item in observations if item["http_status"] is not None), None),
         "error": "; ".join(dict.fromkeys(errors)) or None,
-        "raw_output": observations[0]["raw_output"],
         "probe_statuses": statuses,
         "observations": observations,
         "networks": sorted({str(item["network"]) for item in observations if item.get("network")}),
@@ -202,73 +207,45 @@ def run_probe(config: dict[str, Any], target: str) -> dict[str, Any]:
         if not results:
             return {"target": target, "status": "unknown", "http_status": None, "error": "empty result", "probe_statuses": [], "observations": []}
         return summarize_results(target, results)
-    except (OSError, ValueError, KeyError, RuntimeError, TimeoutError, urllib.error.URLError) as exc:
+    except (RoutingError, OSError, ValueError, KeyError, RuntimeError, TimeoutError, urllib.error.URLError) as exc:
         return {"target": target, "status": "unknown", "http_status": None, "error": str(exc)[:300], "probe_statuses": [], "observations": []}
 
 
-def html_report(data: dict[str, Any]) -> str:
-    def esc(value: Any) -> str:
-        return html.escape(str(value), quote=True)
+def history_source(pages_url: str) -> dict[str, Any]:
+    token = os.environ.get("GITHUB_TOKEN")
+    repository = os.environ.get("GITHUB_REPOSITORY")
+    if repository and token:
+        try:
+            report = previous_report(GitHub(repository, token))
+            if report is not None:
+                return report
+        except (RoutingError, OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+            logger.warning("Cannot restore the monitoring artifact (%s). Trying Pages.", type(exc).__name__)
+    return load_previous(pages_url)
 
-    latest = data["history"][-1]["results"] if data["history"] else []
-    rows = (
-        "".join(
-            f"<tr><td>{esc(item['target'])}</td><td><span class='status {esc(item['status'])}'>{esc(item['status'])}</span></td>"
-            f"<td>{esc(item.get('http_status') or '—')}</td>"
-            f"<td>{esc(', '.join(item.get('probe_statuses', [])) or '—')}</td>"
-            f"<td>{esc(', '.join(item.get('networks', [])) or '—')}</td>"
-            f"<td>{esc(item.get('error') or '—')}</td></tr>"
-            for item in latest
-        )
-        or "<tr><td colspan='6'>Измерений пока нет</td></tr>"
-    )
-    points = "".join(
-        f"<tr><td>{esc(run['generated_at'])}</td><td>{esc(', '.join(sorted({item['status'] for item in run['results']})))}</td></tr>"
-        for run in reversed(data["history"][-14:])
-    )
-    stale = data.get("stale_candidates", [])
-    stale_rows = "".join(f"<tr><td>{esc(item['domain'])}</td><td>{esc(item['consecutive_works_direct'])}</td></tr>" for item in stale)
-    stale_section = (
-        (
-            "<details><summary>Кандидаты на ручную проверку</summary>"
-            "<div class='table-wrap'><table><thead><tr><th>Домен</th><th>Ответов works_direct подряд</th></tr></thead>"
-            f"<tbody>{stale_rows}</tbody></table></div>"
-            "<p><a href='stale-candidates.json'>Кандидаты JSON</a></p></details>"
-        )
-        if stale
-        else ""
-    )
-    return f"""<!doctype html>
-<html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>Routing · Мониторинг</title>
-<style>
-body {{ max-width: 1032px; margin: 32px auto; padding: 0 24px; background: #101318; color: #ebeff5; font: 15px/1.55 system-ui, sans-serif; }}
-h1 {{ margin-bottom: 8px; }}
-p {{ color: #aab6c6; }}
-a {{ color: #8bc6ff; text-underline-offset: .2em; }}
-.table-wrap {{ overflow: auto; border: 1px solid #343e4c; border-radius: 8px; }}
-table {{ width: 100%; border-collapse: collapse; }}
-td, th {{ padding: 9px 12px; border-bottom: 1px solid #343e4c; text-align: left; vertical-align: top; }}
-th {{ background: #181d25; }}
-tbody tr:last-child td {{ border-bottom: 0; }}
-details {{ margin-top: 20px; }}
-summary {{ cursor: pointer; margin-bottom: 10px; }}
-.status {{ font-weight: 600; }}
-.works_direct {{ color: #73d7ab; }}
-.blocked_or_geo {{ color: #ffca75; }}
-.down_or_error {{ color: #ff9a9e; }}
-.unknown {{ color: #aab6c6; }}
-</style></head><body><main>
-<p><a href="index.html">Наборы</a> · <a href="monitoring.json">JSON</a></p>
-<h1>Мониторинг</h1>
-<p>Globalping проверяет доступность напрямую. Маршрут через VPN проверяйте на клиенте, изменения вносите вручную.</p>
-<div class="table-wrap"><table><thead><tr><th>Ресурс</th><th>Статус</th><th>HTTP</th><th>Точки</th><th>Сеть</th><th>Примечание</th></tr></thead><tbody>{rows}</tbody></table></div>
-{stale_section}
-<details><summary>История запусков</summary>
-<div class="table-wrap"><table><thead><tr><th>Время UTC</th><th>Статусы</th></tr></thead><tbody>{points}</tbody></table></div>
-</details>
-</main></body></html>"""
+
+def lite_observation(args: argparse.Namespace, previous: dict[str, Any], checked_at: str) -> dict[str, Any] | None:
+    policy = json.loads((Path(__file__).resolve().parents[1] / "config/policy.json").read_bytes())["validation"]
+    now = dt.datetime.fromisoformat(checked_at)
+    observation = previous.get("lite")
+    snapshot = retained_lite(observation, now, policy["max_previous_age_days"])
+    if args.build_dir and not args.offline:
+        from routing.lite import observe
+
+        if not is_project_tag(args.release_tag):
+            raise ValueError("A verified release tag is required with --build-dir")
+        observation = observe(args.build_dir, args.release_tag, args.sing_box.resolve(), snapshot, checked_at)
+        if observation["status"] != "verified":
+            print(f"::warning::Lite verification failed ({observation['error']}). Status: {observation['status']}")
+        return observation
+    if not isinstance(observation, dict):
+        return None
+    status = observation.get("status", "unavailable")
+    if not snapshot:
+        status = "unavailable"
+    elif now - dt.datetime.fromisoformat(snapshot["observed_at"]) > dt.timedelta(hours=policy["max_service_stale_hours"]):
+        status = "stale"
+    return {**observation, "snapshot": snapshot, "status": status}
 
 
 def main() -> None:
@@ -278,13 +255,24 @@ def main() -> None:
     parser.add_argument("--pages-url", default="https://vanilla-silq-hd.github.io/Routing/monitoring.json")
     parser.add_argument("--output", required=True)
     parser.add_argument("--html", required=True)
-    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="Render previous observations without starting measurements")
+    parser.add_argument("--build-dir", type=Path, help="Verified, restored release for Lite and the rotating Compact sample")
+    parser.add_argument("--release-tag", default="")
+    parser.add_argument("--sing-box", type=Path, default=Path(".tools") / ("sing-box.exe" if os.name == "nt" else "sing-box"))
     args = parser.parse_args()
     configure_logging(args.debug)
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
-    previous = load_previous(args.pages_url)
+    previous = history_source(args.pages_url)
+    checked_at = utc_now()
     history_restored = previous.get("history_restored", True)
-    history = previous.get("history", [])[-29:]
+    history = previous.get("history", [])[-30:]
+    # Keep historical classifications without republishing HTTP headers or cookies.
+    for measurement in history:
+        for result in measurement["results"]:
+            result.pop("raw_output", None)
+            for item in result.get("observations", []):
+                item.pop("raw_output", None)
+    lite = lite_observation(args, previous, checked_at)
     stale_candidates: list[dict[str, Any]] = previous.get("stale_candidates", [])
     if not args.offline and os.environ.get("RUN_MONITOR", "true").lower() == "true":
         # Fixed VPN targets, control Direct targets, plus a daily-rotating Compact sample.
@@ -293,7 +281,10 @@ def main() -> None:
         rotation = config.get("rotation")
         rotated: list[str] = []
         if rotation:
-            domains = load_compact_domains(rotation["source_url"])
+            if args.build_dir:
+                domains = compact_domains((args.build_dir / "blocked-domains-core.txt").read_text(encoding="utf-8"))
+            else:
+                domains = load_compact_domains(rotation["source_url"])
             rotated = select_rotation_targets(domains, rotation["sample_size"], dt.datetime.now(dt.UTC).date().isoformat())
         results = [run_probe(config, target) for target in targets + rotated]
         direct_results = [dict(run_probe(config, target), expected="Direct") for target in direct_targets]
@@ -303,16 +294,21 @@ def main() -> None:
         history.append({"generated_at": utc_now(), "results": results, "rotated_sample": rotated})
     data = {
         "schema_version": 1,
-        "generated_at": utc_now(),
+        "generated_at": (previous.get("generated_at") or checked_at) if args.offline else checked_at,
+        "run_id": previous.get("run_id") if args.offline else os.environ.get("GITHUB_RUN_ID"),
+        "github_commit": previous.get("github_commit") if args.offline else os.environ.get("GITHUB_SHA"),
+        "lite": lite,
         "provider": config["provider"]["name"],
         "vpn_measurement": "not_performed",
         "automatic_route_changes": False,
         "history_restored": history_restored,
         "stale_candidates": stale_candidates,
-        "history": history,
+        "stale_streaks": previous.get("stale_streaks", {}),
+        "history": history[-30:],
     }
+    page = html_report(data)
+    Path(args.html).write_text(page, encoding="utf-8")
     Path(args.output).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    Path(args.html).write_text(html_report(data), encoding="utf-8")
     stale_path = Path(args.output).with_name("stale-candidates.json")
     stale_path.write_text(
         json.dumps(
@@ -320,7 +316,7 @@ def main() -> None:
                 "schema_version": 1,
                 "generated_at": data["generated_at"],
                 "note": "Домены, которые несколько запусков подряд отвечают works_direct из RU. "
-                "Кандидаты на ручной пересмотр; маршруты автоматически не меняются.",
+                "Кандидаты на ручной пересмотр. Маршруты автоматически не меняются.",
                 "candidates": stale_candidates,
             },
             ensure_ascii=False,
@@ -329,7 +325,7 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
-    logger.info(json.dumps({"measurements": len(history), "latest": history[-1]["results"] if history else []}, ensure_ascii=False))
+    logger.info("Measurements in history: %d. Lite verification: %s", len(data["history"]), (lite or {}).get("status", "unavailable"))
 
 
 if __name__ == "__main__":
