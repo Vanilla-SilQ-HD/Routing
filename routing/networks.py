@@ -282,7 +282,10 @@ def _restored_validation(previous: dict[str, Any], section: str, max_stale_hours
     origin = previous.get("built_at")
     if validation.get("baseline") == "previous-service-data-stale" or validation.get("fetch_errors"):
         origin = validation.get("restored_from_built_at")
-    age = service_snapshot_age(origin, previous.get("built_at"), max_stale_hours, now=now)
+    # A confirmed unchanged release records IP and UDP freshness independently.
+    verification = previous.get("_stable", {}).get("verification") or {}
+    origin = verification.get(section, origin)
+    age = service_snapshot_age(origin, verification.get("checked_at", previous.get("built_at")), max_stale_hours, now=now)
     return {"baseline": "previous-service-data-stale", "warnings": [], "restored_from_built_at": origin, "stale_hours": age}
 
 

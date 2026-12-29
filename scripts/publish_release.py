@@ -27,6 +27,7 @@ from routing.github import GitHub as GitHubClient
 from routing.github import GitHubError
 from routing.net import CredentialSafeRedirect  # noqa: F401  # re-exported for tests
 from routing.networks import ServiceNetworkError, service_snapshot_age
+from routing.release import PublishError, check_release_target, fingerprint, parse_checksums, stable_check
 from routing.util import file_sha256 as sha256
 from routing.util import json_bytes
 
@@ -38,10 +39,6 @@ except ImportError:
     from logging_utils import configure_logging  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
-
-
-class PublishError(RoutingError):
-    pass
 
 
 DATASETS = DATASET_NAMES
@@ -83,18 +80,6 @@ PROJECT_TAG_PATTERNS = (
 
 def is_project_tag(tag: str) -> bool:
     return any(pattern.fullmatch(tag) for pattern in PROJECT_TAG_PATTERNS)
-
-
-def parse_checksums(text: str, expected: set[str]) -> dict[str, str]:
-    result = {}
-    for line in text.splitlines():
-        match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9][A-Za-z0-9_.-]*)", line)
-        if not match or match[2] not in expected or match[2] in result:
-            raise PublishError("Invalid, duplicate or unexpected checksum entry")
-        result[match[2]] = match[1]
-    if set(result) != expected:
-        raise PublishError("Incomplete checksum inventory")
-    return result
 
 
 def initial_baseline_allowed(latest_release: dict[str, Any] | None, reset_baseline: bool, event: str) -> bool:
@@ -291,16 +276,6 @@ def verify_candidate(directory: Path, root: Path, commit: str, *, allow_initial_
     return cast(dict[str, Any], manifest)
 
 
-def fingerprint(manifest: dict[str, Any]) -> str:
-    # Fetch timestamps and provenance-only changes do not justify a new binary release.
-    identity = {
-        "schema_version": 1,
-        "srs_sha256": {name + ".srs": manifest["output"]["files"][name + ".srs"] for name in DATASETS},
-        "configuration_sha256": manifest["configuration_sha256"],
-    }
-    return hashlib.sha256(json_bytes(identity)).hexdigest()
-
-
 def prepare_assets(
     candidate: Path, destination: Path, manifest: dict[str, Any], repository: str, run_id: str, attempt: str, previous_release_tag: str | None = None
 ) -> dict[str, Any]:
@@ -341,9 +316,6 @@ class GitHub(GitHubClient):
             return super().request(method, url, data, limit=limit, binary=binary)
         except GitHubError as exc:
             raise PublishError(str(exc)) from exc
-
-    def latest(self) -> dict[str, Any] | None:
-        return self.release_by_tag("latest")
 
     def list_all_releases(self) -> list[dict[str, Any]]:
         releases = []
@@ -442,6 +414,8 @@ def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], gi
         raise PublishError("Unexpected release inventory")
     is_candidate = manifest["validation"]["baseline"] == "large-change-candidate"
     latest = github.latest()
+    if "baseline_release" in manifest["validation"]:
+        check_release_target(manifest["validation"], latest)
     if latest:
         inventory = {a["name"]: a for a in latest["assets"]}
         if "release.json" in inventory:
@@ -459,8 +433,8 @@ def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], gi
                     checksum = github.download(inventory[name + ".srs.sha256"], limit=1024)
                     if hashlib.sha256(binary).hexdigest() != expected_hash or checksum != (assets / (name + ".srs.sha256")).read_bytes():
                         raise PublishError(f"Unchanged release failed binary integrity verification: {name}")
-                # Identical binaries can still hide a large, compensated source drop.
-                if not is_candidate:
+                # Candidates still need review and an explicit reset must replace the old baseline.
+                if not is_candidate and manifest["validation"]["baseline"] != "first-build":
                     return {"status": "unchanged", "release_url": latest["html_url"], "tag": latest["tag_name"]}
     body = make_release_body(manifest, metadata, github.repository, tag)
     if is_candidate:
@@ -485,6 +459,8 @@ def publish(assets: Path, manifest: dict[str, Any], metadata: dict[str, Any], gi
             # Verify actual stored bytes, even when GitHub does not return a digest.
             if hashlib.sha256(github.download(asset)).hexdigest() != digest:
                 raise PublishError(f"Downloaded draft asset differs: {path.name}")
+        if "baseline_release" in manifest["validation"]:
+            check_release_target(manifest["validation"], github.latest())
     except Exception:
         # Roll back the unpublished draft so a failed upload leaves no partial release.
         # Publish errors are excluded: after a successful publish the release is no
@@ -530,12 +506,19 @@ def main() -> None:
         return
     if manifest["validation"]["baseline"] == "first-build":
         logger.info("Initial baseline accepted: first release or explicitly requested manual reset.")
+    check_release_target(manifest["validation"], latest)
 
     metadata = prepare_assets(candidate, assets, manifest, repository, run_id, attempt, previous_release_tag=latest.get("tag_name") if latest else None)
     is_candidate = manifest["validation"]["baseline"] == "large-change-candidate"
     date_part = manifest["built_at"][:10].replace("-", ".")
     tag = f"candidate-{date_part}-{run_id}-{attempt}" if is_candidate else f"v{date_part}-{run_id}-{attempt}"
     result = publish(assets, manifest, metadata, github, tag)
+    if result["status"] == "unchanged":
+        (assets.parent / "stable-check.json").write_bytes(json_bytes(stable_check(manifest, result)))
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            stream.write(f"status={result['status']}\n")
+            stream.write(f"stable={str(result['status'] in {'published', 'unchanged'}).lower()}\n")
     if args.keep_releases and result["status"] == "published":
         current = github.latest()
         if current is None:
@@ -609,6 +592,6 @@ if __name__ == "__main__":
             prune_orphan_tags_main()
         else:
             main()
-    except (PublishError, OSError, ValueError, KeyError, urllib.error.URLError) as exc:
+    except (RoutingError, OSError, ValueError, KeyError, urllib.error.URLError) as exc:
         logger.error("PUBLICATION FAILED: %s", exc)
         raise SystemExit(1)

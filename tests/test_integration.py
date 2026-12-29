@@ -1,7 +1,5 @@
 import argparse
-import gzip
 import hashlib
-import io
 import json
 import os
 import select
@@ -11,8 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
-import zipfile
-from contextlib import ExitStack
+from contextlib import ExitStack, chdir
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,6 +20,7 @@ import validate_awg_outputs
 import validate_config
 
 import build
+from routing.baseline import BaselineError
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPILER = ROOT / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
@@ -408,41 +406,57 @@ class IntegrationTests(unittest.TestCase):
             ready[0].accept()[0].close()
 
     @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
-    def test_previous_baseline_is_restored(self):
+    def test_pr_restores_one_verified_release_and_builds_against_it(self):
         self.prepare_root()
-        output = self.build_fixture()
-        manifest_bytes = (output / "manifest.json").read_bytes()
-        stream = io.BytesIO()
-        with zipfile.ZipFile(stream, "w") as archive:
-            archive.writestr("manifest.json", manifest_bytes)
-        artifact = {"id": 1, "name": "rules-manifest", "expired": False}
-        calls = {"zip": 0}
+        cached = build.fetch_source
+        with patch.object(build, "fetch_source", side_effect=lambda source, cache, offline, network: cached(source, cache, offline=True)):
+            first = self.build_fixture(offline=False)
+        manifest = publish_release.verify_candidate(first, self.root, COMMIT, allow_initial_baseline=True)
+        assets = self.root / "release"
+        publish_release.prepare_assets(first, assets, manifest, "owner/Routing", "42", "1")
+        files = {i: p for i, p in enumerate(sorted(assets.iterdir()), start=1)}
+        tag = "v" + manifest["built_at"][:10].replace("-", ".") + "-42-1"
+        release = {
+            "id": 9,
+            "tag_name": tag,
+            "draft": False,
+            "prerelease": False,
+            "target_commitish": COMMIT,
+            "assets": [{"name": p.name, "id": i, "size": p.stat().st_size, "digest": "sha256:" + build.file_sha256(p)} for i, p in files.items()],
+        }
 
-        def fake_get(url, token, as_json=True, limit=0, octet_stream=False):
-            if url.endswith("/zip"):
-                calls["zip"] += 1
-                return stream.getvalue()
-            if url.endswith("/artifacts?per_page=100"):
-                return {"artifacts": [artifact]}
-            if "/actions/workflows/build.yml/runs" in url:
-                return {"workflow_runs": [{"id": 42, "event": "schedule"}]}
-            if "/releases/latest" in url:
-                return {"tag_name": "v1", "assets": [{"id": 9, "name": "blocked-domains.json.gz"}]}
-            return gzip.compress(b"rules")
+        def request(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            if url.endswith("/releases/latest"):
+                return release
+            if "/actions/workflows/" in url:
+                self.assertIn("branch=main", url)
+                return {"workflow_runs": []}
+            self.assertIn("/releases/assets/", url)
+            return files[int(url.rsplit("/", 1)[1])].read_bytes()
 
-        (self.root / "dist/blocked-domains.json").write_bytes(b"rules")
-        previous_cwd = os.getcwd()
-        with (
-            patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/Routing", "BASELINE_BRANCH": "main", "GITHUB_TOKEN": "t", "GITHUB_RUN_ID": "1"}),
-            patch("load_baseline.get", side_effect=fake_get),
-        ):
-            try:
-                os.chdir(self.root)
+        env = {"GITHUB_REPOSITORY": "owner/Routing", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge", "GITHUB_TOKEN": "fixture"}
+        with chdir(self.root), patch.dict(os.environ, env, RESET_BASELINE="false"), patch.object(load_baseline.GitHub, "request", side_effect=request):
+            with patch.dict(release["assets"][0], digest="sha256:" + "0" * 64), self.assertRaises(BaselineError):
                 load_baseline.main()
-            finally:
-                os.chdir(previous_cwd)
-        self.assertEqual((self.root / "previous/manifest.json").read_bytes()[:20], manifest_bytes[:20])
-        self.assertEqual((self.root / "previous/blocked-domains.json").read_bytes(), b"rules")
+            self.assertFalse(Path("previous").exists())
+            load_baseline.main()
+        previous = self.root / "previous"
+        for name in ("manifest.json", "blocked-domains.json"):
+            self.assertEqual((previous / name).read_bytes(), (first / name).read_bytes())
+        replay = self.build_fixture(previous=previous / "manifest.json", destination="preview")
+        result = json.loads((replay / "manifest.json").read_bytes())
+        self.assertEqual(result["validation"]["baseline_release"]["tag"], tag)
+        self.assertEqual(result["validation"]["baseline_built_at"], manifest["built_at"])
+        self.assertEqual(result["domain_diff"]["effective_removed"], 0)
+        rules = previous / "blocked-domains.json"
+        rules.write_bytes(b"{}")
+        with self.assertRaisesRegex(build.BuildError, "Full domain"):
+            self.build_fixture(previous=previous / "manifest.json", destination="bad")
+        rules.write_bytes((first / rules.name).read_bytes())
+        (previous / "manifest.json").write_bytes((first / "manifest.json").read_bytes() + b" ")
+        with self.assertRaisesRegex(build.BuildError, "selected release"):
+            self.build_fixture(previous=previous / "manifest.json", destination="bad")
 
     def test_real_configuration_schemas_and_rejection(self):
         self.assertEqual(validate_config.validate_all(ROOT), [])

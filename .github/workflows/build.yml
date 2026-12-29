@@ -121,23 +121,11 @@ jobs:
         run: python scripts/install_tools.py
       - name: Test routing semantics and failure guards
         run: python -m unittest discover -s tests -v
-      - name: Restore last successful comparison baseline
+      - name: Verify the stable release manifest and Full rules
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BASELINE_BRANCH: ${{ github.ref_name }}
           RESET_BASELINE: ${{ inputs.reset_baseline || false }}
         run: python scripts/load_baseline.py
-      - name: Re-save the baseline manifest as this run's artifact
-        # Runs before the build so a failing build still uploads a fresh copy; otherwise a
-        # failed run plus the 90-day retention expiry leaves no baseline and blocks every run.
-        if: ${{ hashFiles('previous/manifest.json') != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rules-manifest-copy
-          path: previous/manifest.json
-          overwrite: true
-          if-no-files-found: ignore
-          retention-days: 90
       - name: Fetch, filter, compile and validate
         shell: bash
         run: |
@@ -196,19 +184,11 @@ jobs:
           if-no-files-found: error
           retention-days: 2
           compression-level: 6
-      - name: Save baseline for subsequent runs
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rules-manifest
-          path: dist/manifest.json
-          if-no-files-found: error
-          retention-days: 90
 
   publish:
     name: Publish verified GitHub Release
     needs: build
     if: github.ref == 'refs/heads/main'
-    continue-on-error: true  # a build without a comparable baseline must not block the branch
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -233,7 +213,8 @@ jobs:
         with:
           name: selective-vpn-rules
           path: incoming
-      - name: Verify files, upload a draft and publish it as Latest
+      - id: baseline
+        name: Verify files and publish or confirm the stable release
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RESET_BASELINE: ${{ inputs.reset_baseline || false }}
@@ -244,16 +225,15 @@ jobs:
           subject-path: |
             release/*.srs
             release/SHA256SUMS
-      - id: baseline
-        name: Expose whether this run produced a stable (Latest) release
-        run: |
-          python - <<'PY'
-          import json, os
-          baseline = json.load(open("incoming/dist/manifest.json", encoding="utf-8"))["validation"]["baseline"]
-          stable = "false" if baseline == "large-change-candidate" else "true"
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"stable={stable}\n")
-          PY
+      - name: Record verification of unchanged stable data
+        if: steps.baseline.outputs.status == 'unchanged'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stable-release-check
+          path: stable-check.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
 
   release-retention:
     name: Keep only recent published releases

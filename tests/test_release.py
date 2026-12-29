@@ -1,6 +1,8 @@
 import copy
 import datetime as dt
 import hashlib
+import json
+import os
 import sys
 import tempfile
 import types
@@ -9,8 +11,10 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import publish_release
 from publish_release import (
     BUILD_FILES,
     DATASETS,
@@ -31,6 +35,7 @@ from publish_release import (
 
 from build import validate_previous
 from routing.github import GitHubError
+from routing.release import release_identity
 
 
 class GitHubClientTests(unittest.TestCase):
@@ -476,6 +481,46 @@ class ReleaseTests(unittest.TestCase):
                         self.publish_to(github)
                     self.assertIs(github.existing, old)
                     self.assertNotIn("publish", github.events)
+
+    def test_confirmed_unchanged_build_writes_freshness_evidence_and_stable_output(self):
+        github = FakeGitHub()
+        self.publish_to(github)
+        github.existing["id"] = 9
+        self.manifest["validation"]["baseline_release"] = release_identity(github.existing)
+        self.write_manifest()
+        outputs = self.root / "job-output"
+        environment = {
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_EVENT_NAME": "schedule",
+            "GITHUB_SHA": self.commit,
+            "GITHUB_RUN_ID": "124",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_REPOSITORY": github.repository,
+            "GITHUB_OUTPUT": str(outputs),
+        }
+        argv = ["publish", "--input", str(self.candidate), "--output", str(self.root / "next"), "--root", str(self.root)]
+        with patch.object(publish_release, "GitHub", return_value=github), patch.object(sys, "argv", argv), patch.dict(os.environ, environment, clear=True):
+            publish_release.main()
+        check = json.loads((self.root / "stable-check.json").read_bytes())
+        self.assertEqual(check["tag"], github.existing["tag_name"])
+        self.assertEqual(check["fingerprint"], self.metadata["fingerprint"])
+        self.assertEqual(outputs.read_text(encoding="utf-8").splitlines(), ["status=unchanged", "stable=true"])
+        self.assertEqual(github.events.count("publish"), 1)
+
+    def test_changed_stable_release_during_upload_rolls_back_only_the_draft(self):
+        github = FakeGitHub()
+        previous = {"id": 9, "tag_name": "old", "assets": [{"name": "manifest.json", "digest": "sha256:" + "f" * 64}]}
+        self.manifest["validation"]["baseline_release"] = release_identity(previous)
+        with patch.object(github, "latest", side_effect=[previous, dict(previous, id=11)]), self.assertRaisesRegex(PublishError, "Stable release changed"):
+            self.publish_to(github)
+        self.assertIn("delete:10", github.events)
+        self.assertNotIn("publish", github.events)
+
+    def test_explicit_reset_replaces_the_baseline_even_for_unchanged_rules(self):
+        github = FakeGitHub()
+        self.publish_to(github)
+        self.manifest["validation"]["baseline"] = "first-build"
+        self.assertEqual(self.publish_to(github, "rules-124-1")["status"], "published")
 
     def test_unchanged_result_is_verified_without_creating_another_release(self):
         github = FakeGitHub()

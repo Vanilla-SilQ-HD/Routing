@@ -14,7 +14,7 @@
 | `python scripts/validate_outputs.py dist` | Проверить выходные файлы |
 | `python scripts/gen_docs.py --check` | Проверить сгенерированный справочник |
 
-Передайте `--previous` для сравнения с предыдущим `manifest.json`. Файл `blocked-domains.json` берётся из того же каталога или из `--previous-rules`.
+Передайте `--previous` для сравнения с предыдущим `manifest.json`. Файл `blocked-domains.json` берётся из того же каталога или из `--previous-rules`. Его SHA-256 должен совпасть с манифестом. В Actions файл `previous/baseline.json` указывает проверенный стабильный выпуск и время повторной проверки.
 
 Для локальной проверки публикации используйте `python scripts/publish_release.py --input dist --dry-run` с переменными `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_REF` и `GITHUB_EVENT_NAME` из доверенного запуска `main`.
 

@@ -100,6 +100,7 @@ class GitHub:
             with self.opener.open(request, timeout=120) as response:
                 payload = response.read(limit + 1)
         except urllib.error.HTTPError as exc:
+            exc.close()
             if missing_ok and exc.code == 404:
                 return None
             raise GitHubError(f"{method} {url.split('?')[0]}: HTTP {exc.code} {exc.reason}") from exc
@@ -109,3 +110,14 @@ class GitHub:
 
     def release_by_tag(self, tag: str) -> dict[str, Any] | None:
         return cast("dict[str, Any] | None", self.request("GET", self.base + "/releases/tags/" + urllib.parse.quote(tag, safe=""), missing_ok=True))
+
+    def latest(self) -> dict[str, Any] | None:
+        """Only an empty release inventory can bootstrap without a stable baseline."""
+        release = self.request("GET", self.base + "/releases/latest", missing_ok=True)
+        if release is None:
+            if self.request("GET", self.base + "/releases?per_page=1") != []:
+                raise GitHubError("Releases exist but no stable Latest release is available")
+            return None
+        if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
+            raise GitHubError("Latest must be a published stable release")
+        return release
