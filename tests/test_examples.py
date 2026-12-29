@@ -1,10 +1,14 @@
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from routing.datasets import DATASETS
+
 COMPILER = ROOT / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
 
 
@@ -17,10 +21,14 @@ class ExampleConfigTests(unittest.TestCase):
             with self.subTest(name=name):
                 data = json.loads((ROOT / "examples" / name).read_text(encoding="utf-8"))
                 rule_sets = {rs["tag"]: rs for rs in data["route"]["rule_set"]}
-                self.assertGreaterEqual(
-                    rule_sets.keys(),
-                    {"routing-services-udp", "routing-direct-exceptions", domain_set, "routing-services", "routing-registry-ip"},
-                )
+                tags = {"routing-services-udp", "routing-direct-exceptions", domain_set, "routing-services", "routing-registry-ip"}
+                self.assertEqual(len(rule_sets), len(data["route"]["rule_set"]))
+                self.assertEqual(rule_sets.keys(), tags | {"routing-ru-direct-lite"})
+                release = "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/"
+                files = {dataset.preset_tag or dataset.name: dataset.name + ".srs" for dataset in DATASETS}
+                for tag in tags:
+                    self.assertEqual(rule_sets[tag]["url"], release + files[tag])
+                    self.assertEqual(rule_sets[tag]["format"], "binary")
                 ru_direct = rule_sets["routing-ru-direct-lite"]
                 self.assertEqual(ru_direct["url"], "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-lite.singbox.srs")
                 self.assertEqual(ru_direct["format"], "binary")

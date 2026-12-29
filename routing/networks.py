@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import ipaddress
 import json
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -57,27 +58,55 @@ def coverage(networks: Iterable[ipaddress.IPv4Network | ipaddress.IPv6Network]) 
     }
 
 
+def udp_rule(rule: dict[str, Any]) -> dict[str, Any]:
+    """Keep destination networks and ports together, including after SRS decompilation."""
+    if set(rule) != {"network", "ip_cidr", "port_range"} or rule["network"] not in ("udp", ["udp"]):
+        raise ServiceNetworkError("Expected a UDP rule with only network, ip_cidr and port_range")
+    cidrs, ranges = rule["ip_cidr"], rule["port_range"]
+    if isinstance(cidrs, str):
+        cidrs = [cidrs]
+    if isinstance(ranges, str):
+        ranges = [ranges]
+    if not isinstance(cidrs, list) or not cidrs or not all(isinstance(c, str) and "/" in c for c in cidrs):
+        raise ServiceNetworkError("Missing or invalid UDP ip_cidr")
+    if not isinstance(ranges, list) or not ranges:
+        raise ServiceNetworkError("Missing UDP port_range")
+    for value in ranges:
+        match = re.fullmatch(r"([0-9]{1,5}):([0-9]{1,5})", value) if isinstance(value, str) else None
+        if not match or not 1 <= int(match[1]) <= int(match[2]) <= 65535:
+            raise ServiceNetworkError(f"Invalid UDP port_range: {value!r}")
+    return {"network": "udp", "ip_cidr": cidrs, "port_range": ranges}
+
+
+def _parse_udp_source(source: dict[str, Any], rules: Any) -> tuple[list[Any], dict[str, Any]]:
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+        raise ServiceNetworkError(f"Missing or invalid UDP rules in {source['id']}")
+    selected = [udp_rule(rule) for rule in rules if rule.get("network") in ("udp", ["udp"])]
+    # Apply source-wide limits to the union, but never combine ports across rules.
+    networks, stats = _parse_cidrs((cidr for rule in selected for cidr in rule["ip_cidr"]), source)
+    return networks, dict(stats, protocols=["udp"], rules=selected)
+
+
 def parse_networks(path: Path | None, source: dict[str, Any], *, values: Iterable[str] | None = None) -> tuple[list[Any], dict[str, Any]]:
-    if values is None:
-        if source["format"] not in {"cidr-lines", "rule-fields"}:
-            raise ServiceNetworkError("Unsupported service network format")
-        if path is None:
-            raise ServiceNetworkError("A source path is required when values are not provided")
-    networks, records = set(), 0
-    # A rule file (v2ray/SRS JSON) carries protocols, so only UDP-only rules are used: TCP stays with DNS routing.
-    cidr_values: Iterable[str]
     if values is not None:
-        cidr_values = values
-    elif source["format"] == "rule-fields":
-        document = json.loads(path.read_text(encoding="utf-8-sig"))  # type: ignore[union-attr]
-        cidr_values = [cidr for rule in document["rules"] if rule.get("network") == ["udp"] for cidr in rule["ip_cidr"]]
-    else:
-        cidr_values = path.read_text(encoding="utf-8-sig").splitlines()  # type: ignore[union-attr]
-    for line in cidr_values:
+        return _parse_cidrs(values, source)
+    if path is None:
+        raise ServiceNetworkError("A source path is required when values are not provided")
+    if source["format"] == "rule-fields":
+        document = json.loads(path.read_text(encoding="utf-8-sig"))
+        return _parse_udp_source(source, document.get("rules") if isinstance(document, dict) else None)
+    if source["format"] != "cidr-lines":
+        raise ServiceNetworkError("Unsupported service network format")
+    return _parse_cidrs(path.read_text(encoding="utf-8-sig").splitlines(), source)
+
+
+def _parse_cidrs(values: Iterable[str], source: dict[str, Any]) -> tuple[list[Any], dict[str, Any]]:
+    networks, records = set(), 0
+    for line in values:
         if not isinstance(line, str):
             raise ServiceNetworkError("Service prefix must be a string")
         value = line.strip()
-        if not value or value.startswith(("#", "//")):
+        if source["format"] != "rule-fields" and (not value or value.startswith(("#", "//"))):
             continue
         records += 1
         try:
@@ -112,7 +141,6 @@ def parse_networks(path: Path | None, source: dict[str, Any], *, values: Iterabl
         if stats[f"ipv{version}_addresses"] > source[f"max_ipv{version}_addresses"]:
             raise ServiceNetworkError(f"Service IPv{version} address-space limit exceeded: {source['id']}")
     return normalized, {
-        **({"protocols": ["udp"]} if source["format"] == "rule-fields" else {}),
         "records": records,
         "unique_conditions": len(networks),
         "duplicate_records": records - len(networks),
@@ -222,12 +250,14 @@ def prepare_udp_sources(
             path, fetched_metadata = fetched[source["id"]]
             _, parsed = parse_networks(path, source)
         elif source["id"] in fetch_errors and previous_udp.get("sources"):
-            # An unavailable source keeps its reviewed previous snapshot instead of silently dropping UDP voice.
-            path, fetched_metadata = None, None
-            _, parsed = parse_networks(None, source, values=next(s for s in previous_udp["sources"] if s["id"] == source["id"])["prefixes"])
+            # Legacy snapshots contain only prefixes and cannot safely restore port restrictions.
+            fetched_metadata = next((s for s in previous_udp["sources"] if s.get("id") == source["id"] and s.get("url") == source["url"]), {})
+            if not fetched_metadata:
+                raise ServiceNetworkError(f"No matching UDP snapshot for {source['id']}")
+            _, parsed = _parse_udp_source(source, fetched_metadata.get("rules"))
         else:
             raise ServiceNetworkError(f"UDP service source is unavailable: {source['id']}")
-        stats.append(dict(fetched_metadata or {}, **parsed, service=source["service"], description=source["description"], reference=source["reference"]))
+        stats.append(dict(fetched_metadata, **parsed, service=source["service"], description=source["description"], reference=source["reference"]))
     return stats, dict(validate_previous_services(previous_udp, stats, policy), fetch_errors=dict(fetch_errors))
 
 

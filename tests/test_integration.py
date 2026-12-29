@@ -4,11 +4,15 @@ import hashlib
 import io
 import json
 import os
+import select
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -93,7 +97,8 @@ class IntegrationTests(unittest.TestCase):
         }
         self.write_config("sources.json", {"sources": [domain_source], "core_excluded_sources": [], "public_suffix_list": psl})
         self.write_config(
-            "service-networks.json", {"schema_version": 1, "sources": [service], "validation": {"max_drop_fraction": 0.25, "max_growth_fraction": 0.5}, "protocols": {"sources": []}}
+            "service-networks.json",
+            {"schema_version": 1, "sources": [service], "validation": {"max_drop_fraction": 0.25, "max_growth_fraction": 0.5}, "protocols": {"sources": []}},
         )
         self.write_config("registry-ip-sources.json", {"schema_version": 1, "sources": [registry]})
         self.write_config("manual-vpn.json", {"schema_version": 1, "rules": []})
@@ -156,9 +161,7 @@ class IntegrationTests(unittest.TestCase):
         self.cache_source(registry, "1.1.1.2/32\n8.8.8.0/24\n")
         self.cache_source(popularity, "1,blocked.example\n2,popular.example\n")
 
-    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
-    def test_offline_build_and_release_dry_run(self):
-        self.prepare_root()
+    def build_offline(self):
         output = self.root / "dist"
         args = argparse.Namespace(
             root=str(self.root),
@@ -174,7 +177,14 @@ class IntegrationTests(unittest.TestCase):
         )
         with patch.dict(os.environ, {"GITHUB_SHA": COMMIT, "GITHUB_REPOSITORY": "owner/Routing"}, clear=False):
             build.build(args)
+        return output
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_offline_build_and_release_dry_run(self):
+        self.prepare_root()
+        output = self.build_offline()
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((output / "blocked-services-udp.json").read_bytes())["rules"], [])
         ip_probes = {probe["ip"]: probe for probe in json.loads((output / "probes.json").read_text(encoding="utf-8")) if "ip" in probe}
         self.assertEqual(ip_probes["1.0.0.7"]["final_decision"], "VPN")
         self.assertEqual(ip_probes["1.0.0.7"]["sources"], ["blocked-services-ip"])
@@ -220,23 +230,90 @@ class IntegrationTests(unittest.TestCase):
         self.assertFalse((self.root / "release").exists())
 
     @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
+    def test_discord_voice_matches_only_the_right_network_protocol_and_ports(self):
+        self.prepare_root()
+        services = json.loads((self.root / "config/service-networks.json").read_bytes())
+        voice = dict(services["sources"][0], id="discord-voice", format="rule-fields", min_ipv6_entries=0)
+        services["protocols"]["sources"] = [voice]
+        self.write_config("service-networks.json", services)
+        rules = [
+            {"network": "udp", "ip_cidr": ["2.0.0.0/24"], "port_range": ["50000:50099"]},
+            {"network": "udp", "ip_cidr": ["2.0.1.0/24"], "port_range": ["51000:51099"]},
+        ]
+        self.cache_source(voice, json.dumps({"version": 2, "rules": rules}))
+        output = self.build_offline()
+        self.assertEqual(json.loads((output / "blocked-services-udp.json").read_bytes())["rules"], rules)
+        manifest = json.loads((output / "manifest.json").read_bytes())
+        self.assertEqual(manifest["service_udp"]["sources"][0]["rules"], rules)
+        cases = [
+            ("tcp", "2.0.0.1", 50001, "direct"),
+            ("udp", "2.0.0.1", 443, "direct"),
+            ("udp", "2.0.0.1", 49999, "direct"),
+            ("udp", "2.0.0.1", 50000, "vpn"),
+            ("udp", "2.0.0.1", 50099, "vpn"),
+            ("udp", "2.0.0.1", 50100, "direct"),
+            ("udp", "2.0.1.1", 50001, "direct"),
+            ("udp", "2.0.1.1", 51001, "vpn"),
+            ("udp", "2.0.2.1", 50001, "direct"),
+        ]
+        self.assert_routes(output / "blocked-services-udp.srs", cases)
+
+    def assert_routes(self, binary, cases):
+        # Both exits end at local SOCKS listeners. Observe the choice before any traffic can leave the host.
+        listeners = {}
+        outbounds = []
+        for tag in ("vpn", "direct"):
+            listener = self.enterContext(socket.socket())
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listeners[tag] = listener
+            outbounds.append({"type": "socks", "tag": tag, "server": "127.0.0.1", "server_port": listener.getsockname()[1]})
+        inbounds = []
+        with ExitStack() as reservations:
+            for index, (network, ip, port, _) in enumerate(cases):
+                sock = reservations.enter_context(socket.socket(type=socket.SOCK_DGRAM if network == "udp" else socket.SOCK_STREAM))
+                sock.bind(("127.0.0.1", 0))
+                address, listen_port = sock.getsockname()
+                inbounds.append(
+                    dict(type="direct", tag=str(index), network=network, listen=address, listen_port=listen_port, override_address=ip, override_port=port)
+                )
+            route = {
+                "rule_set": [{"type": "local", "format": "binary", "tag": "voice", "path": str(binary)}],
+                "rules": [{"rule_set": ["voice"], "outbound": "vpn"}],
+                "final": "direct",
+            }
+            config = self.root / "router.json"
+            config.write_text(json.dumps({"log": {"level": "fatal"}, "inbounds": inbounds, "outbounds": outbounds, "route": route}), encoding="utf-8")
+        process = self.enterContext(subprocess.Popen([str(COMPILER), "run", "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
+        self.addCleanup(process.kill)
+        deadline = time.monotonic() + 5
+        for inbound, (network, ip, port, expected) in zip(inbounds, cases, strict=True):
+            address = ("127.0.0.1", inbound["listen_port"])
+            if network == "tcp":
+                # The first TCP case also waits for sing-box to finish starting.
+                while True:
+                    try:
+                        with socket.create_connection(address, timeout=1) as client:
+                            client.sendall(b"probe")
+                        break
+                    except (ConnectionRefusedError, TimeoutError):
+                        if process.poll() is not None:
+                            self.fail(process.stderr.read())
+                        if time.monotonic() > deadline:
+                            raise
+                        time.sleep(0.02)
+            else:
+                with socket.socket(type=socket.SOCK_DGRAM) as client:
+                    client.sendto(b"probe", address)
+            ready, _, _ = select.select(list(listeners.values()), [], [], 3)
+            self.assertEqual(ready, [listeners[expected]], (network, ip, port, expected))
+            ready[0].accept()[0].close()
+
+    @unittest.skipUnless(COMPILER.is_file(), "pinned sing-box compiler is not installed")
     def test_previous_baseline_is_restored(self):
         self.prepare_root()
-        args = argparse.Namespace(
-            root=str(self.root),
-            offline=True,
-            fetch_only=False,
-            previous=None,
-            previous_rules=None,
-            output=str(self.root / "dist"),
-            sing_box=str(COMPILER),
-            max_workers=1,
-            cache_max_age_days=30,
-            cache_max_bytes=1024**3,
-        )
-        with patch.dict(os.environ, {"GITHUB_SHA": COMMIT, "GITHUB_REPOSITORY": "owner/Routing"}, clear=False):
-            build.build(args)
-        manifest_bytes = (self.root / "dist/manifest.json").read_bytes()
+        output = self.build_offline()
+        manifest_bytes = (output / "manifest.json").read_bytes()
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:
             archive.writestr("manifest.json", manifest_bytes)
