@@ -181,30 +181,7 @@ jobs:
         run: python scripts/validate_awg_outputs.py dist
       - name: Measure sing-box memory per profile (advisory)
         continue-on-error: true
-        shell: bash
-        run: |
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          from routing.datasets import PRESET_FILES
-          from routing.policy import PROFILE_TAGS
-          from scripts.measure_memory import measure
-
-          lines = ["## sing-box, local domain rule set", "| Profile | Peak RSS | Startup |", "| --- | ---: | ---: |"]
-          for name, tag in PROFILE_TAGS.items():
-              result = measure(Path(".tools/sing-box").resolve(), [Path("dist") / PRESET_FILES[tag]], 6)
-              rss = result["max_rss_bytes"] / (1024 * 1024)
-              startup = result["startup_ms"]
-              print(name, json.dumps(result))
-              if startup is None:
-                  print(f"::warning::{name} startup not observed within six seconds")
-              if name == "compact" and rss > 64:
-                  print(f"::warning::Compact RSS {rss:.1f} MiB exceeds the 64 MiB advisory limit")
-              label = f"{startup} ms" if startup is not None else "n/a"
-              lines.append(f"| {name} | {rss:.1f} MiB | {label} |")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-              fh.write("\n".join(lines) + "\n")
-          PY
+        run: python scripts/measure_memory.py --profiles dist --seconds 6
       - name: Save complete reviewable result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

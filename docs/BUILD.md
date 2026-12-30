@@ -13,7 +13,9 @@ python scripts/validate_awg_outputs.py dist/first
 Укажите новый или пустой каталог результата. Проверка схем требует зависимостей из `requirements-dev.txt`. [CLI](CLI.md) · [Версия sing-box](../config/tools-lock.json)
 
 - Для повтора из кеша используйте `python scripts/build.py --offline --previous dist/first/manifest.json --output dist/replay`.
-- Для замера RSS используйте `python scripts/measure_memory.py --seconds 5 dist/first/blocked-domains.srs`.
+- Чтобы повторить замеры памяти из CI, выполните `python scripts/measure_memory.py --profiles dist/first --seconds 6`.
+
+Сначала sing-box запускается без правил, затем отдельно с каждым доменным SRS. В сводке Actions видны пиковый RSS процесса, разница с первым запуском и время старта. Из-за разброса между запусками разница может быть отрицательной. Порог 64 МиБ для Compact относится ко всему процессу и служит только для предупреждения.
 
 ## Проверка Pages
 

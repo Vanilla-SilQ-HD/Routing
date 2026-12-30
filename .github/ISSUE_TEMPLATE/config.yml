@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Поиск в правилах
-    url: https://vanilla-silq-hd.github.io/Routing/
-    about: Проверьте домен в текущем наборе.
+    url: https://vanilla-silq-hd.github.io/Routing/#lookup
+    about: Выберите свой профиль и проверьте домен.
   - name: Сообщить об уязвимости
     url: https://github.com/Vanilla-SilQ-HD/Routing/security/advisories/new
     about: Приватный отчёт о безопасности.
