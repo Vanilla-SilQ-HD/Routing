@@ -10,6 +10,7 @@
 | `python scripts/explain.py --help` | Найти правило для домена или IP |
 | `python scripts/export_formats.py --help` | Экспортировать исходные правила |
 | `python scripts/measure_memory.py --seconds 5 dist/blocked-domains.srs` | Измерить RSS sing-box |
+| `python scripts/measure_memory.py --profiles dist --seconds 6` | Сравнить пиковый RSS без правил и с каждым доменным профилем |
 | `python scripts/validate_config.py` | Проверить конфигурацию |
 | `python scripts/validate_outputs.py dist` | Проверить выходные файлы |
 | `python scripts/validate_awg_outputs.py dist` | Сверить пресеты AWG, действия, порядок и URL. Для архивного каталога используйте `--legacy` |

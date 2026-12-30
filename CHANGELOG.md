@@ -2,6 +2,16 @@
 
 История рецепта сборки доступна в Git. Изменения доменного покрытия публикуются в `domain-changes.json` каждого релиза. [Коммиты](https://github.com/Vanilla-SilQ-HD/Routing/commits/main/) · [Релизы](https://github.com/Vanilla-SilQ-HD/Routing/releases)
 
+## 2026-12-30
+
+- Проверка домена сверяет данные с выбранным профилем. Доступность сервисов показана на [странице мониторинга](https://vanilla-silq-hd.github.io/Routing/monitoring.html).
+- Если ежедневный замер Globalping пропущен, мониторинг запускается после успешной сборки `main`.
+
+## 2026-12-29
+
+- Добавлены пресеты ru-direct Lite, Standard и Full. Подключение и проверка маршрута доступны на [главной](https://vanilla-silq-hd.github.io/Routing/).
+- Исправлены диапазон портов Discord Voice и ссылки на SRS в примерах sing-box.
+
 ## 2026-12-03
 
 - Отдельный UDP-набор для голоса Discord, контрольные IP-пробы и источники Telegram.

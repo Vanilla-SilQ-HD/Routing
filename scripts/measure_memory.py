@@ -14,16 +14,24 @@ import time
 from pathlib import Path
 from typing import Any
 
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from routing.datasets import PRESET_FILES
+from routing.policy import PROFILE_TAGS
+
 try:
     from .logging_utils import configure_logging
 except ImportError:
     from logging_utils import configure_logging  # type: ignore[no-redef]
 
 ROOT = Path(__file__).resolve().parents[1]
+MIB = 1024 * 1024
 logger = logging.getLogger(__name__)
 
 
 def rss_bytes(process: Any) -> int:
+    """Include peaks between samples when the OS exposes a high-water mark."""
     if os.name == "nt":
 
         class ProcessMemoryCounters(ctypes.Structure):
@@ -47,12 +55,12 @@ def rss_bytes(process: Any) -> int:
             raise OSError("Windows windll is unavailable")
         if not windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(process._handle), ctypes.byref(counters), counters.cb):
             raise OSError("GetProcessMemoryInfo failed")
-        return int(counters.WorkingSetSize)
+        return int(max(counters.WorkingSetSize, counters.PeakWorkingSetSize))
     status = Path(f"/proc/{process.pid}/status").read_text(encoding="utf-8")
-    for line in status.splitlines():
-        if line.startswith("VmRSS:"):
-            return int(line.split()[1]) * 1024
-    raise OSError("VmRSS is unavailable")
+    readings = [int(line.split()[1]) for line in status.splitlines() if line.startswith(("VmRSS:", "VmHWM:"))]
+    if not readings:
+        raise OSError("Process RSS is unavailable")
+    return max(readings) * 1024
 
 
 def measure(executable: Path, rulesets: list[Path], seconds: float) -> dict[str, Any]:
@@ -104,18 +112,64 @@ def measure(executable: Path, rulesets: list[Path], seconds: float) -> dict[str,
         }
 
 
+def profile_summary(executable: Path, directory: Path, seconds: float) -> str:
+    """Compare independent process peaks using the same binary and measurement window."""
+    lines = [
+        "## sing-box, local domain rule sets",
+        "| Profile | Peak RSS | Change vs no rules | Startup |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    baseline: int | None = None
+    profiles: dict[str, list[Path]] = {"No rules": []}
+    for name, tag in PROFILE_TAGS.items():
+        path = directory / PRESET_FILES[tag]
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing domain rule set: {path}")
+        profiles[name] = [path]
+    for name, rulesets in profiles.items():
+        result = measure(executable, rulesets, seconds)
+        print(name, json.dumps(result))
+        peak = result["max_rss_bytes"]
+        startup = result["startup_ms"]
+        change = "n/a"
+        if startup is None:
+            print(f"::warning::{name} startup not observed within {seconds:g} seconds")
+        elif not rulesets:
+            baseline = peak
+            change = "—"
+        elif baseline is not None:
+            change = f"{(peak - baseline) / MIB:+.1f} MiB"
+        if name == "compact" and peak > 64 * MIB:
+            context = f" ({baseline / MIB:.1f} MiB without rules)" if baseline is not None else ""
+            print(f"::warning::Compact RSS {peak / MIB:.1f} MiB exceeds the 64 MiB advisory limit{context}")
+        label = f"{startup} ms" if startup is not None else "n/a"
+        lines.append(f"| {name} | {peak / MIB:.1f} MiB | {change} | {label} |")
+    lines.extend(["", "Each row uses a separate process. Differences include run-to-run variation."])
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ruleset", nargs="+", type=Path)
+    parser.add_argument("ruleset", nargs="*", type=Path)
+    parser.add_argument("--profiles", type=Path, metavar="DIR", help="Compare the domain profiles in DIR with a run without rules")
     parser.add_argument("--sing-box", type=Path)
     parser.add_argument("--seconds", type=float, default=5)
     args = parser.parse_args()
     configure_logging()
     executable = args.sing_box or ROOT / ".tools" / ("sing-box.exe" if os.name == "nt" else "sing-box")
+    if bool(args.ruleset) == bool(args.profiles):
+        parser.error("provide either one or more rulesets or --profiles DIR")
     if not executable.is_file() or any(not path.is_file() for path in args.ruleset) or args.seconds <= 0:
         parser.error("sing-box and every ruleset must exist; seconds must be positive")
     try:
-        logger.info(json.dumps(measure(executable.resolve(), args.ruleset, args.seconds), ensure_ascii=False))
+        if args.profiles:
+            summary = profile_summary(executable.resolve(), args.profiles, args.seconds)
+            print(summary, end="")
+            if output := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(output).open("a", encoding="utf-8") as stream:
+                    stream.write(summary)
+        else:
+            logger.info(json.dumps(measure(executable.resolve(), args.ruleset, args.seconds), ensure_ascii=False))
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"MEMORY MEASUREMENT FAILED: {exc}", file=sys.stderr)
         raise SystemExit(1)
