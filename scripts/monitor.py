@@ -210,7 +210,7 @@ def run_probe(config: dict[str, Any], target: str) -> dict[str, Any]:
         return {"target": target, "status": "unknown", "http_status": None, "error": str(exc)[:300], "probe_statuses": [], "observations": []}
 
 
-def history_source(pages_url: str | None) -> dict[str, Any]:
+def history_source(pages_url: str | None, *, check_daily: bool = False) -> dict[str, Any]:
     token = os.environ.get("GITHUB_TOKEN")
     repository = os.environ.get("GITHUB_REPOSITORY")
     artifact_failed = False
@@ -220,6 +220,9 @@ def history_source(pages_url: str | None) -> dict[str, Any]:
             if report is not None:
                 return report
         except (RoutingError, OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+            if check_daily:
+                # Pages can still show yesterday's measurements until the next deployment.
+                raise RoutingError("Cannot check Actions for today's measurements. Retry later.") from exc
             artifact_failed = True
             logger.warning("Cannot restore the monitoring artifact (%s). Trying Pages.", type(exc).__name__)
     if not pages_url:
@@ -230,6 +233,26 @@ def history_source(pages_url: str | None) -> dict[str, Any]:
         # A missing Pages file proves nothing when Actions could not be queried.
         report["history_restored"] = False
     return report
+
+
+def daily_check_due() -> bool:
+    """Only real Globalping observations count. Rendering Pages or checking Lite does not."""
+    now = dt.datetime.fromisoformat(utc_now())
+    if now.time() < dt.time(3, 17):
+        print("Before the daily monitoring window (03:17 UTC).")
+        return False
+    previous = history_source(None, check_daily=True)
+    if not usable_history(previous):
+        raise RoutingError("Cannot check previous measurements safely. Retry when monitoring history is available.")
+    for measurement in reversed(previous["history"]):
+        measured = dt.datetime.fromisoformat(measurement["generated_at"])
+        if measured.tzinfo is None or measured > now or measured.astimezone(dt.UTC).date() != now.date():
+            continue
+        if any(result.get("observations") for result in measurement["results"]):
+            print(f"Globalping already measured at {measured.isoformat()}. Skipping duplicate probes.")
+            return False
+    print("No Globalping observations today. Starting monitoring.")
+    return True
 
 
 def lite_observation(args: argparse.Namespace, previous: dict[str, Any], checked_at: str) -> dict[str, Any] | None:

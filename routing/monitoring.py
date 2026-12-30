@@ -45,13 +45,16 @@ def usable_history(data: Any) -> TypeGuard[dict[str, Any]]:
 
 def previous_report(github: GitHub) -> dict[str, Any] | None:
     """Load JSON, never HTML, from a completed, trusted main-branch monitoring run."""
-    page = github.request("GET", github.base + "/actions/workflows/monitor.yml/runs?branch=main&status=success&per_page=5")
+    # A successful check of the daily window may have skipped the observation job.
+    page = github.request("GET", github.base + "/actions/workflows/monitor.yml/runs?branch=main&status=success&per_page=30")
     prior_run = False
     for run in page["workflow_runs"]:
-        if run["head_branch"] != "main" or run["event"] not in {"schedule", "workflow_dispatch"} or run["conclusion"] != "success":
+        if run["head_branch"] != "main" or run["event"] not in {"schedule", "workflow_dispatch", "workflow_run"} or run["conclusion"] != "success":
             continue
-        prior_run = True
         artifacts = github.request("GET", github.base + f"/actions/runs/{int(run['id'])}/artifacts?per_page=100")["artifacts"]
+        if not artifacts and run["event"] != "workflow_dispatch":
+            continue  # An automatic check before the first measurement leaves no archive.
+        prior_run = True
         for item in artifacts:
             if item["name"] != "routing-monitoring" or item["expired"]:
                 continue
