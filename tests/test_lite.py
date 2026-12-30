@@ -176,10 +176,36 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn("monitor", build["jobs"])
         self.assertEqual(build["jobs"]["mirrors"]["needs"], "publish")
         self.assertEqual(build["on"]["schedule"], [{"cron": "35 0,6,12,18 * * *"}])
-        self.assertEqual(monitor["on"]["schedule"], [{"cron": "17 3 * * *"}])
+        self.assertEqual(monitor["on"]["schedule"], [{"cron": "17 3 * * *"}, {"cron": "47 14 * * *"}])
+        self.assertEqual(monitor["on"]["workflow_run"], {"workflows": [build["name"]], "branches": ["main"], "types": ["completed"]})
         self.assertEqual(monitor["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(monitor["on"]["workflow_dispatch"]["inputs"]["measure"]["default"], "false")
-        self.assertEqual(monitor["jobs"]["observe"]["if"], "github.ref == 'refs/heads/main'")
+        self.assertEqual(monitor["concurrency"]["cancel-in-progress"], "false")
+        window, observe = monitor["jobs"]["window"], monitor["jobs"]["observe"]
+        self.assertIn("github.ref == 'refs/heads/main'", window["if"])
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", window["if"])
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", window["if"])
+        self.assertNotIn("pull_request", window["if"])
+        self.assertEqual(observe["needs"], "window")
+        self.assertEqual(observe["if"], "needs.window.outputs.due == 'true'")
+        run = next(step["env"]["RUN_MONITOR"] for step in observe["steps"] if "RUN_MONITOR" in step.get("env", {}))
+        self.assertEqual(run, "${{ github.event_name != 'workflow_dispatch' || inputs.measure }}")
+
+    def test_build_trigger_restores_verified_measurements_after_empty_window_checks(self):
+        client = Mock(base="https://api.github.com/repos/owner/Routing")
+        run = {"event": "workflow_run", "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40}
+        runs = [dict(run, id=i) for i in range(49, 41, -1)]
+        history = {"schema_version": 1, "run_id": "42", "github_commit": run["head_sha"], "history": []}
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w") as archive:
+            archive.writestr("monitoring.json", json.dumps(history))
+        data = payload.getvalue()
+        artifact = {"name": "routing-monitoring", "id": 101, "expired": False, "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+        client.request.side_effect = [{"workflow_runs": runs}, *[{"artifacts": []} for _ in runs[:-1]], {"artifacts": [artifact]}, data]
+        self.assertEqual(previous_report(client), history)
+        self.assertIn("per_page=30", client.request.call_args_list[0].args[1])
+        client.request.side_effect = [{"workflow_runs": runs[:1]}, {"artifacts": []}]
+        self.assertIsNone(previous_report(client))
 
     def test_history_restore_skips_a_newer_report_with_lost_history(self):
         client = Mock(base="https://api.github.com/repos/owner/Routing")

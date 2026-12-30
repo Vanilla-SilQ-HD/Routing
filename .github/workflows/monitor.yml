@@ -3,6 +3,11 @@ name: Monitor external services and ru-direct Lite
 on:
   schedule:
     - cron: '17 3 * * *'
+    - cron: '47 14 * * *'
+  workflow_run:
+    workflows: ["Build selective VPN rule sets"]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       measure:
@@ -19,9 +24,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  window:
+    name: Check whether today's measurements are missing
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      due: ${{ steps.check.outputs.due }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os
+          from scripts.monitor import daily_check_due
+
+          due = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" or daily_check_due()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"due={str(due).lower()}", file=out)
+          PY
+
   observe:
     name: Compare Lite with a verified release
-    if: github.ref == 'refs/heads/main'
+    needs: window
+    if: needs.window.outputs.due == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -46,7 +84,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
           RELEASE_TAG: ${{ steps.restore.outputs.tag }}
-          RUN_MONITOR: ${{ github.event_name == 'schedule' || inputs.measure }}
+          RUN_MONITOR: ${{ github.event_name != 'workflow_dispatch' || inputs.measure }}
         run: |
           python scripts/monitor.py --build-dir restored --release-tag "$RELEASE_TAG" \
             --output monitoring.json --html monitoring.html

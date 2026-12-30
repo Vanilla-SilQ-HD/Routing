@@ -8,6 +8,59 @@ from monitor import classify_result, html_report, run_probe, summarize_results
 
 
 class MonitorTests(unittest.TestCase):
+    def test_build_only_catches_up_after_the_daily_schedule(self):
+        from monitor import daily_check_due
+
+        with patch("monitor.history_source", return_value={"history": []}) as restore:
+            with patch("monitor.utc_now", return_value="2026-12-30T03:16:59+00:00"):
+                self.assertFalse(daily_check_due())
+                restore.assert_not_called()
+            with patch("monitor.utc_now", return_value="2026-12-30T03:17:00+00:00"):
+                self.assertTrue(daily_check_due())
+
+    def test_daily_check_uses_real_probes_not_the_age_of_the_lite_report(self):
+        from monitor import daily_check_due
+
+        now = "2026-12-30T08:00:00+00:00"
+        result = {"observations": [{"status": "unknown"}]}
+        previous = {"generated_at": now, "history": [{"generated_at": "2026-12-29T22:00:00Z", "results": [result]}]}
+        with patch("monitor.history_source", return_value=previous), patch("monitor.utc_now", return_value=now):
+            self.assertTrue(daily_check_due())
+            previous["history"].append({"generated_at": "2026-12-30T04:00:00Z", "results": [{"observations": [], "error": "HTTP 429"}]})
+            self.assertTrue(daily_check_due())
+            previous["history"].append({"generated_at": "2026-12-30T10:00:00+03:00", "results": [result]})
+            self.assertFalse(daily_check_due())
+            previous["history"].append({"generated_at": now, "results": []})
+            self.assertFalse(daily_check_due())
+            with patch("monitor.utc_now", return_value="2026-12-31T03:17:00Z"):
+                self.assertTrue(daily_check_due())
+
+    def test_unrestored_history_never_authorizes_duplicate_probes(self):
+        from monitor import daily_check_due
+
+        from routing.errors import RoutingError
+
+        with (
+            patch("monitor.history_source", return_value={"history": [], "history_restored": False}),
+            patch("monitor.utc_now", return_value="2026-12-30T05:30:00Z"),
+            self.assertRaises(RoutingError),
+        ):
+            daily_check_due()
+
+    def test_daily_check_does_not_retry_from_outdated_pages_during_an_actions_outage(self):
+        from monitor import daily_check_due
+
+        from routing.errors import RoutingError
+
+        with (
+            patch.dict("os.environ", GITHUB_REPOSITORY="TestOrg/Fork", GITHUB_TOKEN="unused"),
+            patch("monitor.utc_now", return_value="2026-12-30T05:30:00Z"),
+            patch("monitor.previous_report", side_effect=TimeoutError),
+            patch("monitor.load_previous", side_effect=AssertionError("Pages can lag behind Actions")),
+            self.assertRaisesRegex(RoutingError, "Actions"),
+        ):
+            daily_check_due()
+
     def test_http_statuses_are_classified_without_changing_routes(self):
         self.assertEqual(classify_result({"statusCode": 200}), "works_direct")
         self.assertEqual(classify_result({"statusCode": 403}), "blocked_or_geo")
