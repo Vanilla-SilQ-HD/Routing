@@ -1,0 +1,202 @@
+{
+  "presets": [
+    {
+      "id": "routing-full",
+      "name": "Routing · Full",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Полная доменная база и точные IP. Добавьте отдельный пресет Direct-исключений.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-services-udp",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-udp.srs"
+            },
+            {
+              "tag": "routing",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-domains.srs"
+            },
+            {
+              "tag": "routing-services",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-ip.srs"
+            },
+            {
+              "tag": "routing-registry-ip",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-registry-ip.srs"
+            }
+          ],
+          "action": "tunnel"
+        }
+      }
+    },
+    {
+      "id": "routing-compact",
+      "name": "Routing · Compact",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Компактная база без двух крупнейших реестров. Добавьте отдельный пресет Direct-исключений.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-services-udp",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-udp.srs"
+            },
+            {
+              "tag": "routing-core",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-domains-core.srs"
+            },
+            {
+              "tag": "routing-services",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-ip.srs"
+            },
+            {
+              "tag": "routing-registry-ip",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-registry-ip.srs"
+            }
+          ],
+          "action": "tunnel"
+        }
+      }
+    },
+    {
+      "id": "routing-smart",
+      "name": "Routing · Smart",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Compact с популярными доменами из Full. Добавьте отдельный пресет Direct-исключений.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-services-udp",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-udp.srs"
+            },
+            {
+              "tag": "routing-smart",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-domains-smart.srs"
+            },
+            {
+              "tag": "routing-services",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-ip.srs"
+            },
+            {
+              "tag": "routing-registry-ip",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-registry-ip.srs"
+            }
+          ],
+          "action": "tunnel"
+        }
+      }
+    },
+    {
+      "id": "routing-wide-cidr",
+      "name": "Routing · Wide CIDR",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Дополнительные широкие CIDR. Подключайте только после проверки покрытия.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-registry-ip-cidr",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-registry-ip-cidr.srs"
+            }
+          ],
+          "action": "tunnel"
+        }
+      }
+    },
+    {
+      "id": "routing-services-udp",
+      "name": "Routing · Сервисы UDP",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Discord Voice по UDP. Ставьте выше Direct-исключений. Уже входит в VPN-профили.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-services-udp",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/blocked-services-udp.srs"
+            }
+          ],
+          "action": "tunnel"
+        }
+      }
+    },
+    {
+      "id": "routing-direct-exceptions",
+      "name": "Routing · Direct-исключения",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Поставьте после Discord Voice и перед доменным VPN-профилем.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-direct-exceptions",
+              "url": "https://github.com/Vanilla-SilQ-HD/Routing/releases/latest/download/routing-direct-exceptions.srs"
+            }
+          ],
+          "action": "direct"
+        }
+      }
+    },
+    {
+      "id": "routing-ru-direct-lite",
+      "name": "Routing · ru-direct Lite",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Банки, госуслуги и другие основные российские сервисы. Поставьте после доменного VPN и сетей приложений, перед точными IP.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-ru-direct-lite",
+              "url": "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-lite.singbox.srs"
+            }
+          ],
+          "action": "direct"
+        }
+      }
+    },
+    {
+      "id": "routing-ru-direct-standard",
+      "name": "Routing · ru-direct Standard",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Все сервисы каталога ru-direct. Поставьте после доменного VPN и сетей приложений, перед точными IP.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-ru-direct-standard",
+              "url": "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-standard.singbox.srs"
+            }
+          ],
+          "action": "direct"
+        }
+      }
+    },
+    {
+      "id": "routing-ru-direct-full",
+      "name": "Routing · ru-direct Full",
+      "iconSlug": "router",
+      "category": "custom",
+      "notice": "Standard с дополнительными российскими подсетями. Поставьте после доменного VPN и сетей приложений, перед точными IP.",
+      "engines": {
+        "singbox": {
+          "ruleSets": [
+            {
+              "tag": "routing-ru-direct-full",
+              "url": "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.singbox.srs"
+            }
+          ],
+          "action": "direct"
+        }
+      }
+    }
+  ]
+}
